@@ -9,6 +9,7 @@ import type { PiExtension, PiExtensionDialog, PiExtensionUiReply } from "../cont
 const QUESTION_RESPONSE_HEADER = "Response";
 const QUESTION_COMMENT_HEADER = "Comment";
 const FREEFORM_SENTINEL = "✏️ Type custom response...";
+const COMMENT_SELECT_SENTINEL = "💬 Select option with comment...";
 const COMBINED_METADATA = "ask_user_select_optional_comment";
 const Args = z
   .object({
@@ -113,6 +114,10 @@ export const piAskUser: PiExtension = {
           return undefined;
         const select = Select.safeParse(dialog);
         const options = select.success ? (select.data.options ?? []) : [];
+        if (options.includes(COMMENT_SELECT_SENTINEL)) {
+          active = null;
+          return undefined;
+        }
         const question = select.success
           ? (select.data.title ?? "Select an option")
           : "Select an option";

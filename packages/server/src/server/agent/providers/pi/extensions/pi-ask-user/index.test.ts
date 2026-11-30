@@ -67,4 +67,44 @@ describe("pi-ask-user adapter", () => {
       responses: [{ id: "select-2", response: { cancelled: true } }],
     });
   });
+
+  test("does not intercept opt-in comment select dialogs or their follow-up target picker", () => {
+    const host = createPiExtensionHost();
+    host.onToolStart({
+      callId: "ask-opt-in",
+      toolName: "ask_user",
+      args: { allowComment: true, allowFreeform: true },
+      status: "running",
+      result: null,
+    });
+    expect(
+      host.mapDialog(
+        {
+          type: "extension_ui_request",
+          id: "select-opt-in-1",
+          method: "select",
+          title: "Pick one",
+          options: [
+            "A",
+            "B",
+            "💬 Select option with comment...",
+            "✏️ Type custom response...",
+          ],
+        },
+        "pi",
+      ),
+    ).toBeUndefined();
+    expect(
+      host.mapDialog(
+        {
+          type: "extension_ui_request",
+          id: "select-opt-in-2",
+          method: "select",
+          title: "Pick one\n\nChoose an option to comment on:",
+          options: ["A", "B"],
+        },
+        "pi",
+      ),
+    ).toBeUndefined();
+  });
 });
