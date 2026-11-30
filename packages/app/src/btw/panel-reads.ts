@@ -16,6 +16,7 @@ interface BtwPanelReadInput {
   serverId: string;
   agentId: string;
   threadId: string | null;
+  expectedThreadId?: string | null;
   hasTimeline: boolean;
   reportError(error: string | null): void;
 }
@@ -26,6 +27,7 @@ export function observeBtwPanelReads({
   serverId,
   agentId,
   threadId,
+  expectedThreadId,
   hasTimeline,
   reportError,
 }: BtwPanelReadInput): () => void {
@@ -58,7 +60,7 @@ export function observeBtwPanelReads({
     });
   }
   startTimeline();
-  const select = createBtwThreadSelector(serverId, agentId);
+  const select = createBtwThreadSelector(serverId, agentId, expectedThreadId);
   const stopRefresh = refreshBtwOnConnect(
     client,
     serverId,

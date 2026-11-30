@@ -4,8 +4,14 @@ import type { StreamItem, TimelinePosition } from "@/types/stream";
 import { reduceBtwDraft, type BtwDraftState } from "./draft";
 import type { BtwCommand } from "./send";
 
-export function btwConversationKey(serverId: string, agentId: string): string {
-  return JSON.stringify([serverId, agentId]);
+export function btwConversationKey(
+  serverId: string,
+  agentId: string,
+  threadId?: string | null,
+): string {
+  return threadId
+    ? JSON.stringify([serverId, agentId, threadId])
+    : JSON.stringify([serverId, agentId]);
 }
 export interface BtwConversation {
   draft: BtwDraftState;
@@ -13,6 +19,7 @@ export interface BtwConversation {
   error: string | null;
   accepted: boolean;
   pendingComposerFocus: boolean;
+  clearedPlaceholder?: boolean;
 }
 export const EMPTY_BTW_CONVERSATION: BtwConversation = {
   draft: { threadId: null, text: "", submitted: null, failed: false },
@@ -20,6 +27,7 @@ export const EMPTY_BTW_CONVERSATION: BtwConversation = {
   error: null,
   accepted: false,
   pendingComposerFocus: false,
+  clearedPlaceholder: false,
 };
 export type BtwDispatchResult = { ok: true } | { ok: false; error: string };
 interface ObservedBtwThread {
@@ -39,6 +47,9 @@ interface BtwConversationStore {
   byParent: Record<string, BtwConversation>;
   edit(key: string, text: string): void;
   insert(key: string, text: string): boolean;
+  moveConversationDraft(fromKey: string, toKey: string): void;
+  markClearedPlaceholder(key: string): void;
+  requestComposerFocus(key: string): void;
   clearComposerFocus(key: string): void;
   observeThread(key: string, thread: ObservedBtwThread): void;
   dispatch(input: BtwDispatchInput): Promise<BtwDispatchResult> | null;
@@ -67,6 +78,43 @@ export const useBtwConversationStore = create<BtwConversationStore>((set, get) =
         pendingComposerFocus: true,
       }));
       return true;
+    },
+    moveConversationDraft(fromKey, toKey) {
+      if (fromKey === toKey) return;
+      set((state) => {
+        const from = state.byParent[fromKey];
+        if (!from || !from.draft.text) return state;
+        const to = state.byParent[toKey] ?? EMPTY_BTW_CONVERSATION;
+        return {
+          byParent: {
+            ...state.byParent,
+            [toKey]: {
+              ...to,
+              draft: {
+                ...to.draft,
+                text: from.draft.text,
+              },
+            },
+            [fromKey]: {
+              ...from,
+              draft: {
+                ...from.draft,
+                text: "",
+              },
+            },
+          },
+        };
+      });
+    },
+    markClearedPlaceholder(key) {
+      update(key, (current) =>
+        current.clearedPlaceholder ? current : { ...current, clearedPlaceholder: true },
+      );
+    },
+    requestComposerFocus(key) {
+      update(key, (current) =>
+        current.pendingComposerFocus ? current : { ...current, pendingComposerFocus: true },
+      );
     },
     clearComposerFocus(key) {
       update(key, (current) => ({ ...current, pendingComposerFocus: false }));
@@ -102,6 +150,7 @@ export const useBtwConversationStore = create<BtwConversationStore>((set, get) =
         pending: true,
         error: null,
         accepted: false,
+        clearedPlaceholder: input.command.kind === "ask" ? false : current.clearedPlaceholder,
       }));
       const submitted = get().byParent[input.key].draft.submitted;
       async function deliver(): Promise<BtwDispatchResult> {

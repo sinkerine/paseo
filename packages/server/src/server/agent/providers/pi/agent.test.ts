@@ -4588,8 +4588,21 @@ test.each(["replace", "clear", "close"])(
       const handler = session.tryHandleOutOfBand?.("/btw Old question");
       if (!handler) throw new Error("Missing out-of-band command");
       const outcome = handler.run({ emit: () => undefined }).catch((error: unknown) => error);
-      if (change === "replace")
+      if (change === "replace") {
+        notify(
+          `PASEO_PI_BTW ${JSON.stringify({
+            parentSessionId: "parent",
+            event: {
+              type: "closed",
+              version: 1,
+              parentSessionId: "parent",
+              threadId: "thread",
+              reason: "replaced",
+            },
+          })}`,
+        );
         notify(btwNotification(btwState({ sessionFile: null, threadId: "new" })));
+      }
       if (change === "clear")
         notify(
           `PASEO_PI_BTW ${JSON.stringify({

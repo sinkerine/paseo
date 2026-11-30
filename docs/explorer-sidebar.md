@@ -144,6 +144,10 @@ right split around the workspace root; later side opens reuse it. Only the `spli
 mode opens beside. Compact layouts follow the target's sheet policy; single-pane layouts (touch
 tablets) open it in the main pane. Callers never check whether splits render.
 
+When the workspace has an active Pi agent, the Side pane's `+` menu offers opening a new
+concurrent BTW tab for that agent, and the `New BTW` shortcut (`workspace.tab.target.btw`,
+unbound by default) opens a new concurrent BTW tab in the Side pane (or compact sheet).
+
 BTW discovery uses `showWorkspaceTargetBeside`, following PR discovery's rule of keeping focus on
 the user's current work. It can select the supporting tab in another pane while leaving the
 focused pane's selection and keyboard focus intact. Existing tabs stay where the user placed them.

@@ -74,7 +74,8 @@ const manifests = {
     showCloseButton: true,
     singleton: false,
     compactSheet: { openAsTab: false, keyboardBehavior: "extend" },
-    resourceKey: (target) => target.agentId,
+    resourceKey: (target) =>
+      target.threadId ? `${target.agentId}:${target.threadId}` : target.agentId,
   },
   provider_subagent: {
     kind: "provider_subagent",

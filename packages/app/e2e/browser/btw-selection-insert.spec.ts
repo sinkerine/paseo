@@ -19,6 +19,7 @@ import { runWorkspaceActionFromCommandCenter } from "../support/helpers/command-
 import { closeAgent } from "../support/helpers/rewind-flow";
 import {
   btwBrowserTest,
+  btwTabLocator,
   launchBtwAgent,
   captureBtw,
   askBtwFromRunningMainComposer,
@@ -709,7 +710,7 @@ test("journey 1: real plugin wide selection surfaces, lifecycle and isolation", 
     await captureBtw(page, info, "09-archived-pane-no-chip");
     await page.getByTestId(`workspace-tab-agent_${a.agentId}`).filter({ visible: true }).click();
     await expect(richProse(page)).toBeVisible();
-    await page.getByTestId(`workspace-tab-btw_${a.agentId}`).click();
+    await btwTabLocator(page, a.agentId).first().click();
     const page2 = await page.context().newPage();
     try {
       await page2.goto(agentAUrl);

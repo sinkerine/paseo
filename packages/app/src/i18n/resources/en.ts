@@ -722,6 +722,7 @@ export const en = {
         preparingTerminal: "Preparing terminal tab",
         preparingTerminalTooltip: "Preparing terminal...",
         newBrowser: "New browser",
+        newBtw: "New BTW",
         maximizePane: "Maximize pane",
         restorePane: "Restore pane",
         closePane: "Close pane",

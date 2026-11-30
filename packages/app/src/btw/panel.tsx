@@ -1,6 +1,6 @@
 import type { View } from "react-native";
 import { useBtwSelectionTarget } from "./selection-target";
-import { revealBtwTab } from "./tab";
+import { btwTabTarget, createBtwThreadId, revealBtwTab } from "./tab";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -17,7 +17,7 @@ import {
   useProviderSubagentStore,
 } from "@/subagents/provider-store";
 import type { AgentStreamViewHandle } from "@/agent-stream/view";
-import { useBtwThread } from "./select";
+import { btwDescriptorThreadId, useBtwThread } from "./select";
 import { useSendBtwCommand, type BtwCommand } from "./send";
 import {
   btwConversationKey,
@@ -29,15 +29,17 @@ import { BtwPanelContent } from "./panel-content";
 import { observeBtwPanelReads } from "./panel-reads";
 
 function useBtwDescriptor(
-  target: { kind: "btw"; agentId: string },
+  target: { kind: "btw"; agentId: string; threadId?: string },
   context: PanelDescriptorContext,
 ) {
   const { t } = useTranslation();
-  const thread = useBtwThread(context.serverId, target.agentId);
+  const thread = useBtwThread(context.serverId, target.agentId, target.threadId);
+  const label = thread?.title ? `${t("btw.label")}: ${thread.title}` : t("btw.label");
+  const tooltip = thread?.title ? `${t("btw.label")}: ${thread.title}` : t("btw.title");
   return {
-    label: t("btw.label"),
+    label,
     subtitle: thread?.title || t("btw.title"),
-    tooltip: t("btw.title"),
+    tooltip,
     titleState: "ready" as const,
     icon: MessagesSquare,
     statusBucket: thread
@@ -45,14 +47,17 @@ function useBtwDescriptor(
       : null,
   };
 }
+
 function BtwPanel() {
-  const { serverId, workspaceId, target } = usePaneContext();
+  const { serverId, workspaceId, target, retargetCurrentTab } = usePaneContext();
   invariant(target.kind === "btw", "BtwPanel requires a BTW target");
   const agentId = target.agentId;
+  const targetThreadId = target.threadId;
   const { t } = useTranslation();
   const compact = useIsCompactFormFactor();
-  const thread = useBtwThread(serverId, agentId);
-  const key = btwConversationKey(serverId, agentId);
+  const thread = useBtwThread(serverId, agentId, targetThreadId);
+  const effectiveThreadId = targetThreadId ?? (thread ? btwDescriptorThreadId(thread.id) : null);
+  const key = btwConversationKey(serverId, agentId, targetThreadId);
   const conversation = useBtwConversation(key);
   const selectionTarget = useRef<View>(null);
   const insert = useCallback(
@@ -61,10 +66,11 @@ function BtwPanel() {
       revealBtwTab({
         workspaceKey: buildWorkspaceTabPersistenceKey({ serverId, workspaceId }),
         agentId,
+        threadId: targetThreadId,
       });
       return true;
     },
-    [key, serverId, workspaceId, agentId],
+    [key, serverId, workspaceId, agentId, targetThreadId],
   );
   useBtwSelectionTarget({
     target: thread && !compact ? selectionTarget : undefined,
@@ -74,9 +80,9 @@ function BtwPanel() {
     () => useBtwConversationStore.getState().clearComposerFocus(key),
     [key],
   );
-  const threadId = thread?.id ?? null;
+  const subagentId = thread?.id ?? null;
   const hasTimeline = thread?.hasTimeline !== false;
-  const timelineKey = threadId ? providerSubagentKey(serverId, agentId, threadId) : null;
+  const timelineKey = subagentId ? providerSubagentKey(serverId, agentId, subagentId) : null;
   const timeline = useProviderSubagentStore((state) =>
     timelineKey ? state.timelines.get(timelineKey) : undefined,
   );
@@ -87,7 +93,7 @@ function BtwPanel() {
   const cancelSendLanding = useCallback(() => {
     pendingSendLanding.current = false;
   }, []);
-  const send = useSendBtwCommand(serverId, agentId);
+  const send = useSendBtwCommand(serverId, agentId, effectiveThreadId);
   useEffect(() => {
     if (!thread) return;
     useBtwConversationStore.getState().observeThread(key, {
@@ -103,11 +109,12 @@ function BtwPanel() {
       client,
       serverId,
       agentId,
-      threadId,
+      threadId: subagentId,
+      expectedThreadId: targetThreadId,
       hasTimeline,
       reportError: setHistoryError,
     });
-  }, [client, serverId, agentId, threadId, hasTimeline]);
+  }, [client, serverId, agentId, subagentId, targetThreadId, hasTimeline]);
   // RPC acceptance precedes Pi's question row; only this mounted explicit ask may land once.
   useEffect(() => {
     const submitted = conversation.draft.submitted;
@@ -126,6 +133,32 @@ function BtwPanel() {
       const current = timelineKey
         ? useProviderSubagentStore.getState().timelines.get(timelineKey)
         : undefined;
+      if (command.kind === "new" && effectiveThreadId) {
+        const nextThreadId = createBtwThreadId();
+        const request = useBtwConversationStore.getState().dispatch({
+          key,
+          command,
+          send: (cmd) =>
+            send(cmd, {
+              threadId: nextThreadId,
+              replaceThreadId: effectiveThreadId,
+            }),
+          after: current?.epoch ? { epoch: current.epoch, seq: current.lastSeq } : null,
+        });
+        if (!request) return;
+        pendingSendLanding.current = false;
+        void request.then((result) => {
+          if (result.ok) {
+            const nextKey = btwConversationKey(serverId, agentId, nextThreadId);
+            const conversationStore = useBtwConversationStore.getState();
+            conversationStore.moveConversationDraft(key, nextKey);
+            conversationStore.requestComposerFocus(nextKey);
+            retargetCurrentTab(btwTabTarget(agentId, nextThreadId));
+          }
+          return undefined;
+        });
+        return;
+      }
       const request = useBtwConversationStore.getState().dispatch({
         key,
         command,
@@ -135,11 +168,33 @@ function BtwPanel() {
       if (!request) return;
       pendingSendLanding.current = command.kind === "ask";
       void request.then((result) => {
-        if (!result.ok) cancelSendLanding();
+        if (!result.ok) {
+          cancelSendLanding();
+          return undefined;
+        }
+        if (command.kind === "clear" && targetThreadId) {
+          const nextThreadId = createBtwThreadId();
+          const nextKey = btwConversationKey(serverId, agentId, nextThreadId);
+          const conversationStore = useBtwConversationStore.getState();
+          conversationStore.moveConversationDraft(key, nextKey);
+          conversationStore.markClearedPlaceholder(nextKey);
+          conversationStore.requestComposerFocus(nextKey);
+          retargetCurrentTab(btwTabTarget(agentId, nextThreadId));
+        }
         return undefined;
       });
     },
-    [key, send, timelineKey, cancelSendLanding],
+    [
+      key,
+      send,
+      timelineKey,
+      cancelSendLanding,
+      effectiveThreadId,
+      targetThreadId,
+      serverId,
+      agentId,
+      retargetCurrentTab,
+    ],
   );
   const edit = useCallback(
     (text: string) => useBtwConversationStore.getState().edit(key, text),
@@ -165,6 +220,7 @@ function BtwPanel() {
     />
   );
 }
+
 export const btwPanelRegistration = definePanel("btw", {
   component: BtwPanel,
   useDescriptor: useBtwDescriptor,

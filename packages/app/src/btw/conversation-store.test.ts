@@ -331,3 +331,88 @@ test("selection insertion refuses pending admission and empty detail without mod
   });
   expect(useBtwConversationStore.getState().byParent[key].draft.text).toBe("> AFTER_ACK\n\n");
 });
+
+test("sibling thread keys for the same parent agent isolate drafts, pending flags, and errors", async () => {
+  const store = useBtwConversationStore.getState();
+  const keyA = btwConversationKey("host", "parent", "11111111-1111-4111-8111-111111111111");
+  const keyB = btwConversationKey("host", "parent", "22222222-2222-4222-8222-222222222222");
+
+  store.edit(keyA, "Draft A");
+  store.edit(keyB, "Draft B");
+  expect(useBtwConversationStore.getState().byParent[keyA].draft.text).toBe("Draft A");
+  expect(useBtwConversationStore.getState().byParent[keyB].draft.text).toBe("Draft B");
+
+  let finishA = () => {};
+  const requestA = store.dispatch({
+    key: keyA,
+    command: { kind: "ask", text: "Question A" },
+    after: null,
+    send: () =>
+      new Promise<void>((resolve) => {
+        finishA = resolve;
+      }),
+  });
+  expect(useBtwConversationStore.getState().byParent[keyA].pending).toBe(true);
+  expect(useBtwConversationStore.getState().byParent[keyB].pending).toBe(false);
+
+  const requestB = store.dispatch({
+    key: keyB,
+    command: { kind: "ask", text: "Question B" },
+    after: null,
+    send: async () => {
+      throw new Error("Thread B failed");
+    },
+  });
+  await requestB;
+
+  expect(useBtwConversationStore.getState().byParent[keyB]).toMatchObject({
+    pending: false,
+    error: "Thread B failed",
+  });
+  expect(useBtwConversationStore.getState().byParent[keyA]).toMatchObject({
+    pending: true,
+    error: null,
+    draft: { text: "Draft A" },
+  });
+
+  finishA();
+  await requestA;
+  expect(useBtwConversationStore.getState().byParent[keyA]).toMatchObject({
+    pending: false,
+    error: null,
+  });
+  expect(useBtwConversationStore.getState().byParent[keyB].error).toBe("Thread B failed");
+});
+
+test("moveConversationDraft migrates unsent draft across thread retarget without touching siblings", () => {
+  const store = useBtwConversationStore.getState();
+  const keyA = btwConversationKey("host", "parent", "11111111-1111-4111-8111-111111111111");
+  const keyB = btwConversationKey("host", "parent", "22222222-2222-4222-8222-222222222222");
+  const keyNext = btwConversationKey("host", "parent", "33333333-3333-4333-8333-333333333333");
+
+  store.edit(keyA, "draft line 1\nASCII line 2");
+  store.edit(keyB, "Sibling draft");
+  store.moveConversationDraft(keyA, keyNext);
+
+  expect(useBtwConversationStore.getState().byParent[keyNext].draft.text).toBe(
+    "draft line 1\nASCII line 2",
+  );
+  expect(useBtwConversationStore.getState().byParent[keyA].draft.text).toBe("");
+  expect(useBtwConversationStore.getState().byParent[keyB].draft.text).toBe("Sibling draft");
+});
+
+test("markClearedPlaceholder marks a cleared tab and resets when ask is dispatched", async () => {
+  const store = useBtwConversationStore.getState();
+  const clearedKey = btwConversationKey("host", "parent", "44444444-4444-4444-8444-444444444444");
+
+  store.markClearedPlaceholder(clearedKey);
+  expect(useBtwConversationStore.getState().byParent[clearedKey].clearedPlaceholder).toBe(true);
+
+  await store.dispatch({
+    key: clearedKey,
+    command: { kind: "ask", text: "New question" },
+    after: null,
+    send: async () => {},
+  });
+  expect(useBtwConversationStore.getState().byParent[clearedKey].clearedPlaceholder).toBe(false);
+});

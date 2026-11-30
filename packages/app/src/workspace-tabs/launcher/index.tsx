@@ -8,7 +8,7 @@ import {
 } from "react";
 import { useRouter, type Href } from "expo-router";
 import { useTranslation } from "react-i18next";
-import { Globe, SquarePen, SquareTerminal } from "lucide-react-native";
+import { Globe, MessagesSquare, SquarePen, SquareTerminal } from "lucide-react-native";
 import invariant from "tiny-invariant";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
@@ -41,6 +41,8 @@ export interface NewTabLauncher {
   showChanges: boolean;
   showPullRequest: boolean;
   showBrowser: boolean;
+  showBtw: boolean;
+  sidePaneId: string | null;
   terminalDisabled: boolean;
   launch: (selection: NewTabSelection, destination: WorkspaceTabLaunchDestination) => void;
 }
@@ -79,6 +81,7 @@ export function NewTabLauncherProvider({
 
 const BUILT_IN_SELECTIONS = {
   agent: { kind: "agent" },
+  btw: { kind: "btw" },
   terminal: { kind: "terminal" },
   changes: { kind: "target", target: { kind: "changes_tree" } },
   diff: { kind: "target", target: { kind: "working_diff" } },
@@ -99,8 +102,16 @@ export function useWorkspaceTabLaunchCatalog(input: {
   host: PaneHost;
   surface: "menu" | "panel";
   panePanelKinds?: readonly WorkspaceTabTarget["kind"][];
+  paneId?: string;
 }): readonly WorkspaceTabLaunchGroup[] {
-  const { serverId, purpose, host, surface, panePanelKinds = EMPTY_PANE_PANEL_KINDS } = input;
+  const {
+    serverId,
+    purpose,
+    host,
+    surface,
+    panePanelKinds = EMPTY_PANE_PANEL_KINDS,
+    paneId,
+  } = input;
   const { t } = useTranslation();
   const router = useRouter();
   const launcher = useContext(NewTabLauncherContext);
@@ -191,6 +202,20 @@ export function useWorkspaceTabLaunchCatalog(input: {
         hidden: !launcher.showPullRequest,
         launch: launchSelection(BUILT_IN_SELECTIONS.pullRequest),
       },
+      btw: {
+        id: "btw",
+        label: t("btw.label"),
+        Icon: MessagesSquare,
+        shortcutActionId: "workspace-tab-target-btw",
+        disabled: false,
+        panelKind: "btw",
+        hidden:
+          surface !== "menu" ||
+          !launcher.showBtw ||
+          paneId === undefined ||
+          paneId !== launcher.sidePaneId,
+        launch: launchSelection(BUILT_IN_SELECTIONS.btw),
+      },
     };
     const tabItems = getBuiltInLaunchOrder(purpose).flatMap((id) => {
       const item = builtIns[id];
@@ -261,6 +286,7 @@ export function useWorkspaceTabLaunchCatalog(input: {
     host,
     surface,
     panePanelKinds,
+    paneId,
     serverId,
     t,
   ]);

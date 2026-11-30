@@ -444,6 +444,17 @@ describe("routeKeyboardShortcut — toggle dialogs", () => {
   });
 });
 
+describe("routeKeyboardShortcut — workspace.tab.target.btw", () => {
+  it("forwards workspace.tab.target.btw to the workspace-scoped dispatcher", () => {
+    expect(
+      routeKeyboardShortcut({ action: "workspace.tab.target.btw", payload: null }, makeCtx()),
+    ).toEqual<ShortcutAction>({
+      kind: "dispatch",
+      action: { id: "workspace.tab.target.btw", scope: "workspace" },
+    });
+  });
+});
+
 describe("routeKeyboardShortcut — unknown actions", () => {
   it("returns none for unknown action ids", () => {
     expect(

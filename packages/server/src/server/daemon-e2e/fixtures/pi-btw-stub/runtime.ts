@@ -23,8 +23,13 @@ export async function createBtwRuntime(live = false) {
   );
   const command = ["env", ...inherited.flatMap((key) => ["-u", key]), piBinary];
   const version = await execute(command[0], [...command.slice(1), "--version"]);
-  if (version.stdout.trim() !== "1.4.0")
-    throw new Error("NEEDS_CONTEXT: BTW verification requires Pi 1.4.0");
+  const versionMatch = /^(\d+)\.(\d+)\.\d+/.exec(version.stdout.trim());
+  const major = versionMatch ? Number(versionMatch[1]) : 0;
+  const minor = versionMatch ? Number(versionMatch[2]) : 0;
+  if (major !== 1 || minor < 4)
+    throw new Error(
+      `NEEDS_CONTEXT: BTW verification requires Pi 1.x (>= 1.4.0), got ${version.stdout.trim()}`,
+    );
   const revision = (await execute("git", ["-C", producer, "rev-parse", "HEAD"])).stdout.trim();
   const root = await mkdtemp(path.join(tmpdir(), "paseo-btw-"));
   const piAgent = path.join(root, "pi-agent");

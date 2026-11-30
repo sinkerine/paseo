@@ -1,4 +1,9 @@
-import { toggleSettingsWithShortcut, selectSendingOption } from "../support/helpers/settings";
+import {
+  clickSettingsBackToWorkspace,
+  openSettingsSection,
+  toggleSettingsWithShortcut,
+  selectSendingOption,
+} from "../support/helpers/settings";
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 import type { BtwRuntime } from "../../../server/src/server/daemon-e2e/fixtures/pi-btw-stub/runtime";
@@ -14,7 +19,9 @@ import {
 import { waitForSettledPosition } from "../support/helpers/sheet-layout";
 import {
   askBtw,
+  btwCloseButtonLocator,
   btwRequests,
+  btwTabLocator,
   pressBtwComposerKey,
   btwViewportGeometry,
   expectBtwTextInViewport,
@@ -158,10 +165,7 @@ async function exerciseMainEntry(
     const parent = parentChatContainer(page, false);
     const side = page.locator('[data-testid^="workspace-pane-"]:visible').filter({ has: panel });
     await expect(side).toHaveCount(1);
-    await expect(page.getByTestId(`workspace-tab-btw_${agentId}`)).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    await expect(btwTabLocator(page, agentId).first()).toHaveAttribute("aria-selected", "true");
     const left = await parent.boundingBox();
     const right = await side.boundingBox();
     if (!left || !right) throw new Error("Missing alias placement geometry");
@@ -294,8 +298,8 @@ for (const compact of [false, true]) {
           .getByRole("button", { name: "Close", exact: true })
           .click();
       else {
-        await page.getByTestId(`workspace-tab-btw_${handle.agentId}`).hover();
-        await page.getByTestId(`workspace-btw-close-${handle.agentId}`).click();
+        await btwTabLocator(page, handle.agentId).first().hover();
+        await btwCloseButtonLocator(page, handle.agentId).first().click();
       }
     };
     try {
@@ -340,7 +344,7 @@ for (const compact of [false, true]) {
         expect(await side.getAttribute("data-testid")).not.toBe(
           await parent.getAttribute("data-testid"),
         );
-        await expect(page.getByTestId(`workspace-tab-btw_${handle.agentId}`)).toHaveAttribute(
+        await expect(btwTabLocator(page, handle.agentId).first()).toHaveAttribute(
           "aria-selected",
           "true",
         );
@@ -441,8 +445,7 @@ for (const compact of [false, true]) {
       await expect(window).toHaveAttribute("aria-label", /^btw:/);
       await expect(window).not.toHaveAttribute("aria-label", threadId ?? "");
       await expect(window.getByTestId("btw-composer")).toHaveValue("draft line 1\nASCII line 2");
-      if (!compact)
-        await expect(page.getByTestId(`workspace-tab-btw_${handle.agentId}`)).toBeVisible();
+      if (!compact) await expect(btwTabLocator(page, handle.agentId).first()).toBeVisible();
       await expect(window.getByTestId("btw-inject")).toBeDisabled();
       await expect(window.getByTestId("btw-summarize")).toBeDisabled();
       await expect(window.getByTestId("turn-footer")).toHaveCount(0);
@@ -522,7 +525,7 @@ test("BTW wide side pane lifecycle survives resize, reload and restart", async (
     await expect(panel).toContainText("BTW_REPLY AFTER_B");
     const threadId = await panel.getAttribute("aria-label");
     if (!threadId) throw new Error("Missing thread id");
-    const tab = page.getByTestId(`workspace-tab-btw_${handle.agentId}`);
+    const tab = btwTabLocator(page, handle.agentId).first();
     const paneId = await panel
       .locator('xpath=ancestor::*[starts-with(@data-testid,"workspace-pane-")]')
       .getAttribute("data-testid");
@@ -558,8 +561,8 @@ test("BTW wide side pane lifecycle survives resize, reload and restart", async (
         ({ item }) => item,
       ),
     ).toEqual(rows);
-    await page.getByTestId(`workspace-tab-btw_${handle.agentId}`).hover();
-    await page.getByTestId(`workspace-btw-close-${handle.agentId}`).click();
+    await btwTabLocator(page, handle.agentId).first().hover();
+    await btwCloseButtonLocator(page, handle.agentId).first().click();
     await page.reload();
     await expect(chip).toHaveAttribute("aria-expanded", "false");
     const deadline = Date.now() + 5000;
@@ -1375,6 +1378,321 @@ test("BTW pending dispatch and read-error recovery survive real panel remount", 
     await captureBtw(page, info, "real-pending-remount-and-read-recovery");
   } finally {
     transport.restore();
+    await closeAgent(handle);
+  }
+});
+
+test("wide: side pane + menu exclusivity, concurrent BTW tabs, isolated actions, pill picker, and persistence", async ({
+  page,
+  btwRuntime,
+}, info) => {
+  test.setTimeout(180000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const client = await connectDaemonClient<DaemonClient>({ clientIdPrefix: "btw-multi" });
+  const handle = await launchBtwAgent(page, btwRuntime);
+  const stub = btwRuntime.stub;
+  if (!stub) throw new Error("Missing deterministic HTTP fixture");
+  const mod = process.platform === "darwin" ? "Meta" : "Control";
+  const extractThreadIdFromTab = async (tab: Locator): Promise<string> => {
+    const testId = await tab.getAttribute("data-testid");
+    const prefix = `workspace-tab-btw_${handle.agentId.length}_${handle.agentId}_`;
+    if (!testId || !testId.startsWith(prefix)) {
+      throw new Error(`Unexpected BTW tab testID: ${testId}`);
+    }
+    return testId.slice(prefix.length);
+  };
+  try {
+    await submitMessageWithButton(page, "PARENT_A");
+    await handle.client.waitForFinish(handle.agentId, 60000);
+
+    // AC2: Main pane + menu must NOT expose BTW.
+    const mainPane = parentChatContainer(page, false);
+    await mainPane.getByTestId("workspace-new-tab-button").click();
+    await expect(page.getByTestId("workspace-new-tab-menu")).toBeVisible();
+    await expect(page.getByTestId("workspace-new-tab-menu-btw")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // AC2: NewTabPanel (Cmd/Ctrl+T) must NOT expose BTW.
+    await page.keyboard.press(`${mod}+t`);
+    const newTabPanel = page.getByTestId("workspace-new-tab-panel").filter({ visible: true });
+    await expect(newTabPanel).toBeVisible();
+    await expect(newTabPanel.getByTestId("workspace-new-tab-menu-btw")).toHaveCount(0);
+    await expect(newTabPanel.getByRole("button", { name: /^BTW$/i })).toHaveCount(0);
+    await page.keyboard.press(`${mod}+w`);
+
+    // AC2: Explorer + menu must NOT expose BTW (open Explorer if collapsed, never skip).
+    const explorerSidebar = page
+      .getByTestId("workspace-explorer-sidebar")
+      .filter({ visible: true });
+    if ((await explorerSidebar.count()) === 0) {
+      await page.getByTestId("workspace-explorer-toggle").click();
+      await expect(explorerSidebar).toBeVisible();
+    }
+    await explorerSidebar.getByTestId("workspace-new-tab-button").click();
+    await expect(page.getByTestId("workspace-new-tab-menu")).toBeVisible();
+    await expect(page.getByTestId("workspace-new-tab-menu-btw")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.getByTestId("workspace-explorer-toggle").click();
+
+    // Open first BTW thread via main composer /btw (AC8).
+    await page.getByTestId(`workspace-tab-agent_${handle.agentId}`).click();
+    await submitMessageWithButton(page, "/btw FIRST_QUESTION");
+    const firstPanel = page.getByTestId("btw-panel").filter({ visible: true });
+    await expect(firstPanel).toContainText("FIRST_QUESTION");
+    await expect(firstPanel).toContainText("BTW_REPLY CONTEXT_A");
+    const firstAria = await firstPanel.getAttribute("aria-label");
+    if (!firstAria?.startsWith("btw:")) throw new Error("Missing first thread id");
+    const firstThreadId = firstAria.slice(4);
+    const firstTab = btwTabLocator(page, handle.agentId, firstThreadId);
+    await expect(firstTab).toContainText("BTW: FIRST_QUESTION");
+    const sidePane = page
+      .locator('[data-testid^="workspace-pane-"]:visible')
+      .filter({ has: firstPanel });
+
+    // AC1: Side pane + shows BTW even with an existing BTW tab, opens a 2nd concurrent BTW tab.
+    await sidePane.getByTestId("workspace-new-tab-button").click();
+    await expect(page.getByTestId("workspace-new-tab-menu-btw")).toBeVisible();
+    await page.getByTestId("workspace-new-tab-menu-btw").click();
+
+    const btwTabs = btwTabLocator(page, handle.agentId);
+    await expect(btwTabs).toHaveCount(2);
+    const secondPanel = page.getByTestId("btw-panel").filter({ visible: true });
+    await expect(secondPanel.getByTestId("btw-empty")).toBeVisible();
+    await expect(secondPanel.getByTestId("btw-composer")).toBeFocused();
+
+    // AC6: Independent drafts before sending.
+    await secondPanel.getByTestId("btw-composer").fill("DRAFT_TWO_ONLY");
+    await firstTab.click();
+    await expect(
+      page.getByTestId("btw-panel").filter({ visible: true }).getByTestId("btw-composer"),
+    ).toHaveValue("");
+    await btwTabs.nth(1).click();
+    await expect(
+      page.getByTestId("btw-panel").filter({ visible: true }).getByTestId("btw-composer"),
+    ).toHaveValue("DRAFT_TWO_ONLY");
+
+    // AC6: Ask in the 2nd BTW tab; both threads coexist with distinct BTW: <title> labels & timelines.
+    await secondPanel.getByTestId("btw-composer").fill("AFTER_B_SECOND_QUESTION");
+    await secondPanel.getByTestId("btw-send").click();
+    await expect(secondPanel).toContainText("AFTER_B_SECOND_QUESTION");
+    await expect(secondPanel).toContainText("BTW_REPLY AFTER_B");
+    const secondAria = await secondPanel.getAttribute("aria-label");
+    if (!secondAria?.startsWith("btw:")) throw new Error("Missing second thread id");
+    const secondThreadId = secondAria.slice(4);
+    expect(secondThreadId).not.toBe(firstThreadId);
+    const secondTab = btwTabLocator(page, handle.agentId, secondThreadId);
+    await expect(secondTab).toContainText("BTW: AFTER_B_SECOND_QUESTION");
+
+    // AC9: BtwPill switches to ComposerTrackPill with count and opens picker + New BTW row.
+    const chip = page.getByTestId("btw-chip").filter({ visible: true });
+    await expect(chip).toContainText("BTW (2)");
+    await chip.click();
+    const chipPanel = page.getByTestId("btw-chip-panel");
+    await expect(chipPanel).toBeVisible();
+    await expect(chipPanel.getByTestId(`btw-chip-thread-${firstThreadId}`)).toBeVisible();
+    await expect(chipPanel.getByTestId(`btw-chip-thread-${secondThreadId}`)).toBeVisible();
+    await expect(chipPanel.getByTestId("btw-chip-new")).toBeVisible();
+
+    // AC9: Clicking btw-chip-new opens a 3rd distinct concurrent BTW tab, then close it.
+    await chipPanel.getByTestId("btw-chip-new").click();
+    await expect(btwTabs).toHaveCount(3);
+    const thirdPanel = page.getByTestId("btw-panel").filter({ visible: true });
+    await expect(thirdPanel.getByTestId("btw-empty")).toBeVisible();
+    const thirdThreadId = await extractThreadIdFromTab(btwTabs.nth(2));
+    expect(thirdThreadId).not.toBe(firstThreadId);
+    expect(thirdThreadId).not.toBe(secondThreadId);
+    await closeBtwSurface(page, handle.agentId, false, thirdThreadId);
+    await expect(btwTabs).toHaveCount(2);
+
+    // AC7: Hold a request in tab 1, complete an ask in tab 2 while tab 1 is running, then Stop tab 1.
+    await firstTab.click();
+    await expect(page.getByTestId("btw-panel").filter({ visible: true })).toHaveAttribute(
+      "aria-label",
+      firstAria,
+    );
+    await firstPanel.getByTestId("btw-composer").fill("HOLD_BTW_TAB_1");
+    await firstPanel.getByTestId("btw-send").click();
+    await expect.poll(() => stub.pending("btw")).toBe(1);
+
+    await secondTab.click();
+    await secondPanel.getByTestId("btw-composer").fill("AFTER_B_CONCURRENT_TAB_2");
+    await secondPanel.getByTestId("btw-send").click();
+    await expect(secondPanel).toContainText("AFTER_B_CONCURRENT_TAB_2");
+    await expect(secondPanel).toContainText("BTW_REPLY AFTER_B");
+
+    await firstTab.click();
+    await firstPanel.getByTestId("btw-stop").click();
+    await expect(firstPanel.getByTestId("btw-stop")).toHaveCount(0);
+    await secondTab.click();
+    await expect(secondPanel).toContainText("AFTER_B_CONCURRENT_TAB_2");
+
+    // AC7: In-tab btw-new on tab 1 replaces tab 1's threadId in place without touching tab 2.
+    await firstTab.click();
+    await firstPanel.getByTestId("btw-new").click();
+    await expect(btwTabLocator(page, handle.agentId, firstThreadId)).toHaveCount(0);
+    await expect(btwTabs).toHaveCount(2);
+    const replacedTab = btwTabs.first();
+    const replacedThreadId = await extractThreadIdFromTab(replacedTab);
+    expect(replacedThreadId).not.toBe(firstThreadId);
+    expect(replacedThreadId).not.toBe(secondThreadId);
+    await expect(btwCloseButtonLocator(page, handle.agentId, firstThreadId)).toHaveCount(0);
+    await expect(btwCloseButtonLocator(page, handle.agentId, replacedThreadId)).toBeAttached();
+    await expect(secondTab).toBeVisible();
+    await secondTab.click();
+    await expect(secondPanel).toContainText("AFTER_B_CONCURRENT_TAB_2");
+
+    // Ask in the replaced tab 1 so both threads have persisted transcripts before reload.
+    await replacedTab.click();
+    const replacedPanel = page.getByTestId("btw-panel").filter({ visible: true });
+    await replacedPanel.getByTestId("btw-composer").fill("REPLACED_TAB_1");
+    await replacedPanel.getByTestId("btw-send").click();
+    await expect(replacedPanel).toContainText("REPLACED_TAB_1");
+    await expect(replacedPanel).toContainText("BTW_REPLY CONTEXT_A");
+
+    // AC10: Reload preserves both exact thread IDs and their distinct transcripts.
+    await page.reload();
+    await expect(btwTabs).toHaveCount(2);
+    await expect(btwTabLocator(page, handle.agentId, replacedThreadId)).toBeVisible();
+    await expect(btwTabLocator(page, handle.agentId, secondThreadId)).toBeVisible();
+    await btwTabLocator(page, handle.agentId, replacedThreadId).click();
+    await expect(page.getByTestId("btw-panel").filter({ visible: true })).toContainText(
+      "REPLACED_TAB_1",
+    );
+    await btwTabLocator(page, handle.agentId, secondThreadId).click();
+    await expect(page.getByTestId("btw-panel").filter({ visible: true })).toContainText(
+      "AFTER_B_CONCURRENT_TAB_2",
+    );
+
+    // AC9: Close replacedTab and reopen that exact sibling thread from BtwPill picker.
+    await closeBtwSurface(page, handle.agentId, false, replacedThreadId);
+    await expect(btwTabs).toHaveCount(1);
+    await chip.click();
+    await page
+      .getByTestId("btw-chip-panel")
+      .getByTestId(`btw-chip-thread-${replacedThreadId}`)
+      .click();
+    await expect(btwTabLocator(page, handle.agentId, replacedThreadId)).toBeVisible();
+    await expect(btwTabs).toHaveCount(2);
+
+    // AC7 & AC10: Clear replacedTab, restart isolated daemon, and verify cleared stays gone while sibling survives.
+    await btwTabLocator(page, handle.agentId, replacedThreadId).click();
+    await page.getByTestId("btw-panel").filter({ visible: true }).getByTestId("btw-clear").click();
+    await expect(btwTabLocator(page, handle.agentId, replacedThreadId)).toHaveCount(0);
+    await expect(btwTabLocator(page, handle.agentId, secondThreadId)).toBeVisible();
+    await expect(chip).toContainText("BTW");
+
+    const previousPid = (await client.getDaemonStatus()).pid;
+    await client.restartServer("BTW isolated restart");
+    await expect
+      .poll(
+        async () => {
+          try {
+            return (await client.getDaemonStatus()).pid;
+          } catch {
+            return previousPid;
+          }
+        },
+        { timeout: 60000 },
+      )
+      .not.toBe(previousPid);
+    await page.reload();
+    await expect(chip).toBeVisible({ timeout: 60000 });
+    await expect(btwTabLocator(page, handle.agentId, replacedThreadId)).toHaveCount(0);
+    await expect(btwTabLocator(page, handle.agentId, secondThreadId)).toBeVisible();
+    await btwTabLocator(page, handle.agentId, secondThreadId).click();
+    await expect(page.getByTestId("btw-panel").filter({ visible: true })).toContainText(
+      "AFTER_B_CONCURRENT_TAB_2",
+    );
+
+    // AC2: Archiving the workspace's only Pi agent hides BTW from Side pane + menu.
+    await client.archiveAgent(handle.agentId);
+    await sidePane.getByTestId("workspace-new-tab-button").click();
+    await expect(page.getByTestId("workspace-new-tab-menu")).toBeVisible();
+    await expect(page.getByTestId("workspace-new-tab-menu-btw")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    await captureBtw(page, info, "multi-thread-side-pane-btw");
+  } finally {
+    await closeAgent(handle);
+  }
+});
+
+test("wide: bindable New BTW shortcut defaults to Not set, binds, shows badge & help dialog, opens concurrent tabs, and clears cleanly", async ({
+  page,
+  btwRuntime,
+}, info) => {
+  test.setTimeout(180000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const handle = await launchBtwAgent(page, btwRuntime);
+  const btwRowId = "workspace-tab-target-btw";
+  const btwChord = process.platform === "darwin" ? "Meta+Shift+Y" : "Control+Shift+Y";
+  try {
+    await submitMessageWithButton(page, "PARENT_A");
+    await handle.client.waitForFinish(handle.agentId, 60000);
+
+    // AC3: Settings -> Shortcuts shows "New BTW" as "Not set" by default.
+    await toggleSettingsWithShortcut(page);
+    await openSettingsSection(page, "shortcuts");
+    const row = page.getByTestId(`shortcut-actions-${btwRowId}`).locator("../../..");
+    await expect(row).toBeVisible();
+    await expect(row).toContainText("New BTW");
+    await expect(row).toContainText("Not set");
+
+    // Bind chord via Settings menu (Cancel/Done inline capture flow).
+    await page.getByTestId(`shortcut-actions-${btwRowId}`).click();
+    await page.getByTestId(`shortcut-bind-${btwRowId}`).click();
+    await expect(page.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(1);
+    await page.keyboard.press(btwChord);
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(row).not.toContainText("Not set");
+    await expect(row).toContainText("Y");
+    await clickSettingsBackToWorkspace(page);
+
+    // AC3: ? Shortcuts dialog lists "New BTW" with the bound shortcut (requires focusScope === "other").
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("Shift+?");
+    const helpDialog = page.getByTestId("keyboard-shortcuts-dialog");
+    await expect(helpDialog).toBeVisible();
+    await expect(helpDialog).toContainText("New BTW");
+    await expect(helpDialog).toContainText("Y");
+    await page.keyboard.press("Escape");
+    await expect(helpDialog).toHaveCount(0);
+
+    // AC4: Pressing the bound shortcut creates the Side pane and opens a BTW tab with focused composer.
+    await page.keyboard.press(btwChord);
+    await expect(btwTabLocator(page, handle.agentId)).toHaveCount(1);
+    const panel1 = page.getByTestId("btw-panel").filter({ visible: true });
+    await expect(panel1.getByTestId("btw-empty")).toBeVisible();
+    await expect(panel1.getByTestId("btw-composer")).toBeFocused();
+
+    // Pressing it again opens a 2nd concurrent BTW tab beside the first.
+    await page.keyboard.press(btwChord);
+    await expect(btwTabLocator(page, handle.agentId)).toHaveCount(2);
+
+    // AC3: Side pane + menu shows the bound shortcut badge text on the BTW row.
+    const sidePane = page
+      .locator('[data-testid^="workspace-pane-"]:visible')
+      .filter({ has: panel1 });
+    await sidePane.getByTestId("workspace-new-tab-button").click();
+    const btwMenuItem = page.getByTestId("workspace-new-tab-menu-btw");
+    await expect(btwMenuItem).toBeVisible();
+    await expect(btwMenuItem).toContainText("Y");
+    await page.keyboard.press("Escape");
+
+    // AC3: Clear returns to Not set with no redundant Reset action.
+    await toggleSettingsWithShortcut(page);
+    await openSettingsSection(page, "shortcuts");
+    await page.getByTestId(`shortcut-actions-${btwRowId}`).click();
+    await expect(page.getByTestId(`shortcut-reset-${btwRowId}`)).toHaveCount(0);
+    await page.getByTestId(`shortcut-clear-${btwRowId}`).click();
+    await expect(row).toContainText("Not set");
+    await clickSettingsBackToWorkspace(page);
+
+    // Pressing the cleared shortcut is now a no-op.
+    await page.keyboard.press(btwChord);
+    await expect(btwTabLocator(page, handle.agentId)).toHaveCount(2);
+    await captureBtw(page, info, "bindable-new-btw-shortcut");
+  } finally {
     await closeAgent(handle);
   }
 });

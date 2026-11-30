@@ -78,17 +78,44 @@ export async function launchBtwAgent(page: Page, runtime: BtwRuntime) {
     providerConfig: { model: runtime.model },
   });
 }
-export async function closeBtwSurface(page: Page, agentId: string, compact: boolean) {
+export function btwTabLocator(page: Page, agentId: string, threadId?: string): Locator {
+  if (threadId) {
+    return page.getByTestId(`workspace-tab-btw_${agentId.length}_${agentId}_${threadId}`);
+  }
+  return page.locator(
+    `[data-testid^="workspace-tab-btw_${agentId.length}_${agentId}_"], [data-testid="workspace-tab-btw_${agentId}"]`,
+  );
+}
+
+export function btwCloseButtonLocator(page: Page, agentId: string, threadId?: string): Locator {
+  if (threadId) {
+    return page.getByTestId(`workspace-btw-close-${agentId}-${threadId}`);
+  }
+  return page.locator(
+    `[data-testid^="workspace-btw-close-${agentId}-"], [data-testid="workspace-btw-close-${agentId}"]`,
+  );
+}
+
+export async function closeBtwSurface(
+  page: Page,
+  agentId: string,
+  compact: boolean,
+  threadId?: string,
+) {
   if (compact) {
     await page
       .getByTestId("sheet-tab-header")
       .getByRole("button", { name: "Close", exact: true })
       .click();
   } else {
-    await page.getByTestId(`workspace-tab-btw_${agentId}`).hover();
-    await page.getByTestId(`workspace-btw-close-${agentId}`).click();
+    await btwTabLocator(page, agentId, threadId).first().hover();
+    await btwCloseButtonLocator(page, agentId, threadId).first().click();
   }
-  await expect(page.getByTestId("btw-panel").filter({ visible: true })).toHaveCount(0);
+  if (threadId && !compact) {
+    await expect(btwTabLocator(page, agentId, threadId)).toHaveCount(0);
+  } else {
+    await expect(page.getByTestId("btw-panel").filter({ visible: true })).toHaveCount(0);
+  }
 }
 
 export async function btwScrollFrames(scroller: Locator, frames = 60) {

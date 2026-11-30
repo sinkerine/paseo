@@ -1,6 +1,6 @@
 import path from "node:path";
 import { z } from "zod";
-import type { PiExtension, PiExtensionCustomMapping } from "../contract.js";
+import type { PiChildSessionFile, PiExtension, PiExtensionCustomMapping } from "../contract.js";
 
 export const PI_BTW_MARKER = "PASEO_PI_BTW";
 export const piBtwRuntimeBridge = `
@@ -123,6 +123,21 @@ interface CommandFailure {
   message: string;
   timestamp: string;
 }
+
+interface ThreadEntry {
+  latest: z.infer<typeof ThreadSchema>;
+  commandFailure: CommandFailure | null;
+}
+
+const THREAD_ARG_PATTERN =
+  /^\s*--thread\s+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=\s|$)/i;
+
+function parseThreadIdFromArgs(args?: string): string | null {
+  if (!args) return null;
+  const match = THREAD_ARG_PATTERN.exec(args);
+  return match ? match[1].toLowerCase() : null;
+}
+
 function threadMapping(
   thread: z.infer<typeof ThreadSchema>,
   failure: CommandFailure | null,
@@ -166,35 +181,54 @@ export const piBtw: PiExtension = {
   ],
   createSession() {
     let owner: string | undefined;
-    let active: string | undefined;
-    let latest: z.infer<typeof ThreadSchema> | undefined;
-    let commandFailure: CommandFailure | null = null;
-    let activeTarget: { threadId: string } | undefined;
+    let lastActiveThreadId: string | undefined;
+    const threads = new Map<string, ThreadEntry>();
     const revisions = new Map<string, number>();
     const files = new Map<string, string | null>();
     const closed = new Set<string>();
     return {
-      replay: () => (latest ? threadMapping(latest, commandFailure) : undefined),
-      beginOutOfBandCommand() {
-        const target = activeTarget;
-        if (!target) return undefined;
+      replay: () => {
+        if (threads.size === 0) return undefined;
+        const subagents: PiExtensionCustomMapping["subagents"] = [];
+        const childSessions: PiChildSessionFile[] = [];
+        for (const entry of threads.values()) {
+          const mapped = threadMapping(entry.latest, entry.commandFailure);
+          subagents.push(...mapped.subagents);
+          if (mapped.childSessions) childSessions.push(...mapped.childSessions);
+        }
+        return { subagents, childSessions };
+      },
+      beginOutOfBandCommand(_commandName, args) {
+        const explicitThreadId = parseThreadIdFromArgs(args);
+        const targetThreadId = explicitThreadId ?? lastActiveThreadId;
+        if (!targetThreadId || closed.has(targetThreadId)) return undefined;
+        const entryAtDispatch = threads.get(targetThreadId);
+        if (!entryAtDispatch && !explicitThreadId) return undefined;
         return {
           complete() {
-            if (activeTarget !== target || !commandFailure || !latest) return undefined;
-            commandFailure = null;
-            return threadMapping(latest, null);
+            if (closed.has(targetThreadId)) return undefined;
+            const current = threads.get(targetThreadId);
+            if (!current || !current.commandFailure) return undefined;
+            current.commandFailure = null;
+            return threadMapping(current.latest, null);
           },
           fail(error) {
-            if (activeTarget !== target) return undefined;
-            commandFailure = { message: error.message, timestamp: new Date().toISOString() };
+            if (closed.has(targetThreadId)) return undefined;
+            const current = threads.get(targetThreadId);
+            if (entryAtDispatch && current !== entryAtDispatch) return undefined;
+            const failure: CommandFailure = {
+              message: error.message,
+              timestamp: new Date().toISOString(),
+            };
+            if (current) current.commandFailure = failure;
             return {
               subagents: [
                 {
                   type: "upsert",
-                  id: `btw:${target.threadId}`,
+                  id: `btw:${targetThreadId}`,
                   status: "failed",
                   description: error.message,
-                  timestamp: commandFailure.timestamp,
+                  timestamp: failure.timestamp,
                 },
               ],
             };
@@ -221,11 +255,9 @@ export const piBtw: PiExtension = {
         owner = parentSessionId;
         if (event.type === "closed") {
           closed.add(event.threadId);
-          if (active === event.threadId) {
-            active = undefined;
-            activeTarget = undefined;
-            latest = undefined;
-            commandFailure = null;
+          threads.delete(event.threadId);
+          if (lastActiveThreadId === event.threadId) {
+            lastActiveThreadId = Array.from(threads.keys()).at(-1);
           }
           return { subagents: [{ type: "remove", id: `btw:${event.threadId}` }] };
         }
@@ -243,16 +275,9 @@ export const piBtw: PiExtension = {
         }
         revisions.set(thread.threadId, thread.revision);
         files.set(thread.threadId, file);
-        const mapping = threadMapping(thread, null);
-        if (active && active !== thread.threadId) {
-          closed.add(active);
-          mapping.subagents.unshift({ type: "remove", id: `btw:${active}` });
-        }
-        if (active !== thread.threadId) activeTarget = { threadId: thread.threadId };
-        active = thread.threadId;
-        latest = thread;
-        commandFailure = null;
-        return mapping;
+        threads.set(thread.threadId, { latest: thread, commandFailure: null });
+        lastActiveThreadId = thread.threadId;
+        return threadMapping(thread, null);
       },
     };
   },

@@ -1198,3 +1198,54 @@ it("round-trips a parent-scoped BTW tab and retains it through descriptor absenc
     ),
   ).toBe(true);
 });
+
+it("persists and restores multiple thread-scoped btw tabs alongside legacy btw tabs", async () => {
+  const values = new Map<string, string>();
+  const storage: StateStorage = {
+    getItem: (name) => values.get(name) ?? null,
+    setItem: (name, value) => {
+      values.set(name, value);
+    },
+    removeItem: (name) => {
+      values.delete(name);
+    },
+  };
+  const store = createWorkspaceLayoutStore(undefined, storage);
+  await store.persist.rehydrate();
+  const workspaceKey = "host:workspace";
+  store
+    .getState()
+    .openTab({ workspaceKey, target: { kind: "agent", agentId: "parent" }, intent: "reveal" });
+  const legacyTabId = store
+    .getState()
+    .openTab({ workspaceKey, target: { kind: "btw", agentId: "parent" }, intent: "reveal" });
+  const t1TabId = store.getState().openTab({
+    workspaceKey,
+    target: { kind: "btw", agentId: "parent", threadId: "t1" },
+    intent: "reveal",
+  });
+  const t2TabId = store.getState().openTab({
+    workspaceKey,
+    target: { kind: "btw", agentId: "parent", threadId: "t2" },
+    intent: "reveal",
+  });
+
+  const restored = createWorkspaceLayoutStore(undefined, storage);
+  await restored.persist.rehydrate();
+  const tabs = collectAllTabs(restored.getState().layoutByWorkspace[workspaceKey].root);
+  expect(tabs).toContainEqual(
+    expect.objectContaining({ tabId: legacyTabId, target: { kind: "btw", agentId: "parent" } }),
+  );
+  expect(tabs).toContainEqual(
+    expect.objectContaining({
+      tabId: t1TabId,
+      target: { kind: "btw", agentId: "parent", threadId: "t1" },
+    }),
+  );
+  expect(tabs).toContainEqual(
+    expect.objectContaining({
+      tabId: t2TabId,
+      target: { kind: "btw", agentId: "parent", threadId: "t2" },
+    }),
+  );
+});

@@ -731,6 +731,7 @@ export const fr: TranslationResources = {
         preparingTerminal: "Préparation de l’onglet de terminal…",
         preparingTerminalTooltip: "Préparation du terminal…",
         newBrowser: "Nouveau navigateur",
+        newBtw: "Nouvel onglet BTW",
         maximizePane: "Agrandir le panneau",
         restorePane: "Restaurer le panneau",
         closePane: "Fermer le panneau",

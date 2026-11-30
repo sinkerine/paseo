@@ -70,7 +70,10 @@ export interface PiExtensionOutOfBandCommand {
 export interface PiExtensionSession {
   /** Current validated runtime state for history-only replay; must not mutate the live adapter. */
   replay?(): PiExtensionCustomMapping | undefined;
-  beginOutOfBandCommand?(commandName: string): PiExtensionOutOfBandCommand | undefined;
+  beginOutOfBandCommand?(
+    commandName: string,
+    args?: string,
+  ): PiExtensionOutOfBandCommand | undefined;
   mapToolCall?(call: PiExtensionToolCall): PiExtensionToolMapping | undefined;
   /** Claims a `ctx.ui.notify` message sent by this extension's `runtimeBridge`. */
   mapRuntimeNotification?(message: string): PiExtensionCustomMapping | undefined;

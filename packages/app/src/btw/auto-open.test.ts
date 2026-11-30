@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "vitest";
 import type { ProviderSubagentDescriptorPayload } from "@getpaseo/protocol/messages";
 import { useProviderSubagentStore } from "@/subagents/provider-store";
 import { createBtwDiscovery } from "./discovery";
+import { planBtwAutoOpen } from "./auto-open";
 import { refreshBtwOnConnect } from "./refresh-on-connect";
 import { createBtwThreadSelector } from "./select";
 import { btwTestConnection } from "./test-connection";
@@ -30,23 +31,23 @@ afterEach(() =>
 );
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-test("existing thread at baseline does not open; later IDs open only once even after removal", () => {
+test("existing threads at baseline do not open; later IDs open only once even after removal", () => {
   const discovery = createBtwDiscovery();
-  expect(discovery.observe("before-success")).toBe(false);
-  discovery.baseline("existing");
-  expect(discovery.observe("existing")).toBe(false);
-  expect(discovery.observe("new")).toBe(true);
-  expect(discovery.observe(null)).toBe(false);
-  expect(discovery.observe("new")).toBe(false);
-  discovery.baseline("later-list");
-  expect(discovery.observe("later-list")).toBe(true);
+  expect(discovery.observe(["before-success"])).toEqual([]);
+  discovery.baseline(["existing"]);
+  expect(discovery.observe(["existing"])).toEqual([]);
+  expect(discovery.observe(["new"])).toEqual(["new"]);
+  expect(discovery.observe([])).toEqual([]);
+  expect(discovery.observe(["new", "second"])).toEqual(["second"]);
+  discovery.baseline(["later-list"]);
+  expect(discovery.observe(["later-list"])).toEqual(["later-list"]);
 });
 
 test("empty baseline admits the first new thread", () => {
   const discovery = createBtwDiscovery();
-  discovery.baseline(null);
-  expect(discovery.observe("first")).toBe(true);
-  expect(discovery.observe("first")).toBe(false);
+  discovery.baseline([]);
+  expect(discovery.observe(["first"])).toEqual(["first"]);
+  expect(discovery.observe(["first"])).toEqual([]);
 });
 
 test.each(["transport", "reported"] as const)(
@@ -64,12 +65,15 @@ test.each(["transport", "reported"] as const)(
       connection.client,
       "host",
       "parent",
-      () => discovery.baseline(select(useProviderSubagentStore.getState())?.id ?? null),
+      () => {
+        const current = select(useProviderSubagentStore.getState());
+        discovery.baseline(current ? [current.id] : []);
+      },
       (error) => errors.push(String(error)),
     );
     await settle();
     expect(errors).toEqual(["Error: offline"]);
-    expect(discovery.observe("arrived-before-list")).toBe(false);
+    expect(discovery.observe(["arrived-before-list"])).toEqual([]);
     connection.setRead(async (parentAgentId) => ({
       requestId: "list",
       parentAgentId,
@@ -78,12 +82,12 @@ test.each(["transport", "reported"] as const)(
     }));
     connection.status({ status: "connected" });
     await settle();
-    expect(discovery.observe("arrived-before-list")).toBe(false);
-    expect(discovery.observe("next")).toBe(true);
+    expect(discovery.observe(["arrived-before-list"])).toEqual([]);
+    expect(discovery.observe(["next"])).toEqual(["next"]);
     connection.status({ status: "disconnected" });
     connection.status({ status: "connected" });
     await settle();
-    expect(discovery.observe("next")).toBe(false);
+    expect(discovery.observe(["next"])).toEqual([]);
     expect(connection.calls).toEqual(["parent", "parent", "parent"]);
     detach();
     connection.status({ status: "disconnected" });
@@ -102,7 +106,10 @@ test("same-client reconnect preserves the baseline and discovers a new thread", 
     connection.client,
     "host",
     "parent",
-    () => discovery.baseline(select(useProviderSubagentStore.getState())?.id ?? null),
+    () => {
+      const current = select(useProviderSubagentStore.getState());
+      discovery.baseline(current ? [current.id] : []);
+    },
     () => {},
   );
   await settle();
@@ -115,8 +122,9 @@ test("same-client reconnect preserves the baseline and discovers a new thread", 
   connection.status({ status: "disconnected" });
   connection.status({ status: "connected" });
   await settle();
-  expect(discovery.observe(select(useProviderSubagentStore.getState())?.id ?? null)).toBe(true);
-  expect(discovery.observe("new")).toBe(false);
+  const nextId = select(useProviderSubagentStore.getState())?.id;
+  expect(discovery.observe(nextId ? [nextId] : [])).toEqual(["new"]);
+  expect(discovery.observe(["new"])).toEqual([]);
   detach();
 });
 
@@ -147,3 +155,60 @@ test.each(["disconnect", "detach"] as const)(
     detach();
   },
 );
+
+test("planBtwAutoOpen retargets cleared/retired tabs, never hijacks user-opened empty tabs, and respects legacy tab ownership", () => {
+  // 1. Cleared placeholder tab retargets in place when an external unqualified thread arrives.
+  expect(
+    planBtwAutoOpen({
+      discovered: ["external-new"],
+      liveThreadIds: new Set(["external-new"]),
+      existingTabs: [{ tabId: "tab-cleared", threadId: "fresh-after-clear", visible: true }],
+      hasSeen: () => false,
+      isClearedPlaceholder: (id) => id === "fresh-after-clear",
+      legacyOwnedThreadId: null,
+    }),
+  ).toEqual([
+    {
+      kind: "retarget",
+      tabId: "tab-cleared",
+      fromThreadId: "fresh-after-clear",
+      toThreadId: "external-new",
+    },
+  ]);
+
+  // 2. User-opened empty Side-pane / shortcut tab (not seen, not cleared placeholder) is NEVER hijacked.
+  expect(
+    planBtwAutoOpen({
+      discovered: ["main-uuid"],
+      liveThreadIds: new Set(["main-uuid"]),
+      existingTabs: [{ tabId: "tab-side", threadId: "client-uuid", visible: true }],
+      hasSeen: () => false,
+      isClearedPlaceholder: () => false,
+      legacyOwnedThreadId: null,
+    }),
+  ).toEqual([{ kind: "open", threadId: "main-uuid" }]);
+
+  // 3. Restored legacy tab (threadId === undefined) owns the primary thread and does not duplicate it,
+  //    while a second distinct sibling thread still opens in its own tab.
+  expect(
+    planBtwAutoOpen({
+      discovered: ["t1"],
+      liveThreadIds: new Set(["t1"]),
+      existingTabs: [{ tabId: "btw_parent", threadId: undefined, visible: true }],
+      hasSeen: () => false,
+      isClearedPlaceholder: () => false,
+      legacyOwnedThreadId: "t1",
+    }),
+  ).toEqual([]);
+
+  expect(
+    planBtwAutoOpen({
+      discovered: ["t2"],
+      liveThreadIds: new Set(["t1", "t2"]),
+      existingTabs: [{ tabId: "btw_parent", threadId: undefined, visible: true }],
+      hasSeen: () => true,
+      isClearedPlaceholder: () => false,
+      legacyOwnedThreadId: "t1",
+    }),
+  ).toEqual([{ kind: "open", threadId: "t2" }]);
+});

@@ -6,6 +6,7 @@ import {
 } from "@/stores/workspace-layout-store";
 import { useProviderSubagentStore } from "@/subagents/provider-store";
 import { selectBtwTab, toggleBtwTab } from "./tab";
+import { deriveBtwPillPresentation } from "./pill";
 
 const workspaceKey = "host:workspace";
 beforeEach(() => {
@@ -129,4 +130,27 @@ test("single-pane chip recognizes the visible Explorer beside the focused main p
   expect(expanded()).toBe(true);
   toggle();
   expect(selectBtwTab(useWorkspaceLayoutStore.getState(), workspaceKey, "parent")).toBeNull();
+});
+
+test("deriveBtwPillPresentation switches between hidden, single toggle, and multi-thread picker", () => {
+  expect(deriveBtwPillPresentation([], "BTW")).toEqual({
+    mode: "hidden",
+    count: 0,
+    anyRunning: false,
+    segments: [],
+  });
+  expect(deriveBtwPillPresentation([{ status: "completed" }], "BTW")).toEqual({
+    mode: "single",
+    count: 1,
+    anyRunning: false,
+    segments: [{ bucket: null, text: "BTW" }],
+  });
+  expect(
+    deriveBtwPillPresentation([{ status: "completed" }, { status: "running" }], "BTW"),
+  ).toEqual({
+    mode: "multi",
+    count: 2,
+    anyRunning: true,
+    segments: [{ bucket: "running", text: "BTW (2)" }],
+  });
 });

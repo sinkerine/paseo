@@ -204,6 +204,8 @@ import type { PaneHost } from "@/panels/panel-manifest";
 import { WorkspaceFocusProvider } from "@/workspace/focus";
 import { DiffDocumentWorkspaceCacheProvider } from "@/git/diff-document/workspace-cache";
 import type { NewTabSelection } from "@/workspace-tabs/new-tab";
+import { openNewBtwTab } from "@/btw/tab";
+import { resolveBtwParentAgentId } from "@/btw/resolve-parent";
 import {
   NewTabLauncherProvider,
   type NewTabLauncher,
@@ -1368,6 +1370,9 @@ function WorkspaceScreenContent({
   const explorerSidebarPaneId = useWorkspaceLayoutStore((state) =>
     persistenceKey ? selectExplorerSidebarPaneId(state, persistenceKey) : null,
   );
+  const sidePaneId = useWorkspaceLayoutStore((state) =>
+    persistenceKey ? (state.sidePaneIdByWorkspace[persistenceKey] ?? null) : null,
+  );
   const paneFocusSuspended = useWorkspaceLayoutStore((state) =>
     persistenceKey ? selectPaneFocusSuspended(state, persistenceKey) : false,
   );
@@ -1901,6 +1906,39 @@ function WorkspaceScreenContent({
     [createWorkspaceTab, persistenceKey],
   );
 
+  const btwParentAgentId = useMemo(
+    () =>
+      resolveBtwParentAgentId({
+        layout: workspaceLayout ?? undefined,
+        explorerSidebarPaneId,
+        lastMainPaneId,
+        activeAgentIds: new Set(workspaceAgentVisibility.activeAgentIds),
+        getAgent: (agentId) =>
+          useSessionStore.getState().sessions[normalizedServerId]?.agents?.get(agentId),
+      }),
+    [
+      workspaceLayout,
+      explorerSidebarPaneId,
+      lastMainPaneId,
+      workspaceAgentVisibility.activeAgentIds,
+      normalizedServerId,
+    ],
+  );
+  const handleOpenNewBtwTab = useCallback(
+    (input?: { paneId?: string }) => {
+      if (!persistenceKey || !btwParentAgentId) {
+        return;
+      }
+      openNewBtwTab({
+        workspaceKey: persistenceKey,
+        serverId: normalizedServerId,
+        agentId: btwParentAgentId,
+        paneId: input?.paneId,
+      });
+    },
+    [btwParentAgentId, normalizedServerId, persistenceKey],
+  );
+
   const launchWorkspaceTab = useCallback(
     (selection: NewTabSelection, destination: WorkspaceTabLaunchDestination) => {
       if (!persistenceKey) {
@@ -1924,6 +1962,12 @@ function WorkspaceScreenContent({
         });
         return;
       }
+      if (selection.kind === "btw") {
+        handleOpenNewBtwTab(
+          destination.kind === "open" ? { paneId: destination.paneId } : undefined,
+        );
+        return;
+      }
       if (selection.kind === "terminal") {
         createTerminal({
           profile: selection.profile,
@@ -1934,7 +1978,13 @@ function WorkspaceScreenContent({
       const { browserId } = createWorkspaceBrowser();
       openTarget({ kind: "browser", browserId });
     },
-    [createTerminal, createWorkspaceTab, persistenceKey, replaceWorkspaceTabTarget],
+    [
+      createTerminal,
+      createWorkspaceTab,
+      handleOpenNewBtwTab,
+      persistenceKey,
+      replaceWorkspaceTabTarget,
+    ],
   );
 
   const handleOpenUrlInBrowserTab = useCallback(
@@ -2683,6 +2733,9 @@ function WorkspaceScreenContent({
         case "workspace.tab.target.browser":
           handleCreateBrowserTab({ paneId });
           return true;
+        case "workspace.tab.target.btw":
+          handleOpenNewBtwTab();
+          return true;
         case "workspace.tab.target.changes":
           if (persistenceKey && isGitCheckout) {
             openExplorerSidebarView({
@@ -2709,6 +2762,7 @@ function WorkspaceScreenContent({
       focusedPaneTabState.pane?.id,
       handleCreateBrowserTab,
       handleCreateDraftTab,
+      handleOpenNewBtwTab,
       isGitCheckout,
       isMobile,
       persistenceKey,
@@ -2864,6 +2918,7 @@ function WorkspaceScreenContent({
     actions: [
       "workspace.tab.target.agent",
       "workspace.tab.target.browser",
+      "workspace.tab.target.btw",
       "workspace.tab.target.changes",
       "workspace.tab.target.files",
     ] as const,
@@ -3376,15 +3431,19 @@ function WorkspaceScreenContent({
       showChanges: isGitCheckout,
       showPullRequest: hasPullRequest,
       showBrowser: showCreateBrowserTab,
+      showBtw: btwParentAgentId !== null,
+      sidePaneId,
       terminalDisabled: createTerminalDisabled,
       launch: launchWorkspaceTab,
     }),
     [
+      btwParentAgentId,
       createTerminalDisabled,
       hasPullRequest,
       isGitCheckout,
       launchWorkspaceTab,
       showCreateBrowserTab,
+      sidePaneId,
     ],
   );
   const focusedPaneIdOrUndefined = useMemo(() => focusedPaneId ?? undefined, [focusedPaneId]);

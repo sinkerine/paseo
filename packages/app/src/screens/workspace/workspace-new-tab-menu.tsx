@@ -100,6 +100,7 @@ export function WorkspaceNewTabMenuContent({
     host,
     surface: "menu",
     panePanelKinds,
+    paneId,
   });
 
   return (

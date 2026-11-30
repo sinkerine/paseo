@@ -147,12 +147,15 @@ export class PiExtensionHost {
     }
   }
 
-  beginOutOfBandCommand(commandName: string): PiExtensionOutOfBandCommandOutput | undefined {
+  beginOutOfBandCommand(
+    commandName: string,
+    args?: string,
+  ): PiExtensionOutOfBandCommandOutput | undefined {
     if (this.closed) return undefined;
     for (const { id, adapter, outOfBandCommands } of this.sessions) {
       if (!outOfBandCommands.includes(commandName)) continue;
       const command = this.safe(id, "beginOutOfBandCommand", () =>
-        adapter.beginOutOfBandCommand?.(commandName),
+        adapter.beginOutOfBandCommand?.(commandName, args),
       );
       if (!command) return undefined;
       return {

@@ -1552,3 +1552,116 @@ describe("shortcut capture completion", () => {
     expect(isShortcutCaptureComplete("show-shortcuts", ["Ctrl+0"])).toBe(true);
   });
 });
+
+describe("workspace-tab-target-btw default-less binding", () => {
+  it("is unbound by default, matches when overridden on Mac/non-Mac, and clears back to unassigned", () => {
+    const nonMacRow = buildKeyboardShortcutHelpSections({
+      isMac: false,
+      usesDesktopBindings: true,
+    })
+      .find((section) => section.id === "tabs-panes")
+      ?.rows.find((item) => item.id === "workspace-tab-target-btw");
+    const macRow = buildKeyboardShortcutHelpSections({
+      isMac: true,
+      usesDesktopBindings: true,
+    })
+      .find((section) => section.id === "tabs-panes")
+      ?.rows.find((item) => item.id === "workspace-tab-target-btw");
+    expect(nonMacRow).toBeDefined();
+    expect(macRow).toBeDefined();
+
+    // Unbound by default on both platforms.
+    expect(
+      resolveShortcutKeysForAction(
+        "workspace-tab-target-btw",
+        {},
+        { isMac: false, usesDesktopBindings: true },
+      ),
+    ).toBeNull();
+    expect(
+      resolveShortcutKeysForAction(
+        "workspace-tab-target-btw",
+        {},
+        { isMac: true, usesDesktopBindings: true },
+      ),
+    ).toBeNull();
+    expect(
+      resolveShortcut({
+        event: { key: "y", code: "KeyY", ctrlKey: true, shiftKey: true },
+        context: { isMac: false, usesDesktopBindings: true },
+        bindings: buildEffectiveBindings({}),
+      }).match,
+    ).toBeNull();
+    expect(
+      resolveShortcut({
+        event: { key: "y", code: "KeyY", metaKey: true, shiftKey: true },
+        context: { isMac: true, usesDesktopBindings: true },
+        bindings: buildEffectiveBindings({}),
+      }).match,
+    ).toBeNull();
+
+    // Bound override on non-Mac and Mac resolves to workspace.tab.target.btw.
+    const boundOverrides = {
+      "workspace-tab-target-btw-non-mac": "Ctrl+Shift+Y",
+      "workspace-tab-target-btw-mac": "Cmd+Shift+Y",
+    };
+    expect(
+      resolveShortcutKeysForAction("workspace-tab-target-btw", boundOverrides, {
+        isMac: false,
+        usesDesktopBindings: true,
+      }),
+    ).toEqual([["ctrl", "shift", "Y"]]);
+    expect(
+      resolveShortcutKeysForAction("workspace-tab-target-btw", boundOverrides, {
+        isMac: true,
+        usesDesktopBindings: true,
+      }),
+    ).toEqual([["mod", "shift", "Y"]]);
+    expect(
+      resolveShortcut({
+        event: { key: "y", code: "KeyY", ctrlKey: true, shiftKey: true },
+        context: { isMac: false, usesDesktopBindings: true },
+        bindings: buildEffectiveBindings(boundOverrides),
+      }).match?.action,
+    ).toBe("workspace.tab.target.btw");
+    expect(
+      resolveShortcut({
+        event: { key: "y", code: "KeyY", metaKey: true, shiftKey: true },
+        context: { isMac: true, usesDesktopBindings: true },
+        bindings: buildEffectiveBindings(boundOverrides),
+      }).match?.action,
+    ).toBe("workspace.tab.target.btw");
+
+    // Clearing the override returns to unassigned (combo: "", no match).
+    const clearedOverrides = {
+      "workspace-tab-target-btw-non-mac": UNASSIGNED_COMBO,
+      "workspace-tab-target-btw-mac": UNASSIGNED_COMBO,
+    };
+    expect(
+      resolveShortcutKeysForAction("workspace-tab-target-btw", clearedOverrides, {
+        isMac: false,
+        usesDesktopBindings: true,
+      }),
+    ).toBeNull();
+    expect(
+      resolveShortcutKeysForAction("workspace-tab-target-btw", clearedOverrides, {
+        isMac: true,
+        usesDesktopBindings: true,
+      }),
+    ).toBeNull();
+    expect(
+      resolveShortcut({
+        event: { key: "y", code: "KeyY", ctrlKey: true, shiftKey: true },
+        context: { isMac: false, usesDesktopBindings: true },
+        bindings: buildEffectiveBindings(clearedOverrides),
+      }).match,
+    ).toBeNull();
+    expect(
+      resolveShortcut({
+        event: { key: "y", code: "KeyY", metaKey: true, shiftKey: true },
+        context: { isMac: true, usesDesktopBindings: true },
+        bindings: buildEffectiveBindings(clearedOverrides),
+      }).match,
+    ).toBeNull();
+  });
+});

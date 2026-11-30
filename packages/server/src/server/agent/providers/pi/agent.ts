@@ -1805,7 +1805,7 @@ export class PiRpcAgentSession implements AgentSession {
     ) {
       return {
         run: async () => {
-          const command = this.extensionHost.beginOutOfBandCommand(commandName);
+          const command = this.extensionHost.beginOutOfBandCommand(commandName, parsed.args);
           try {
             // Pi recognizes commands only at column zero with an ASCII-space separator.
             const invocation = `/${parsed.commandName}${parsed.args ? ` ${parsed.args}` : ""}`;

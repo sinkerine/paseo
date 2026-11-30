@@ -208,3 +208,26 @@ test("btw targets are parent-scoped", () => {
     buildDeterministicWorkspaceTabId(target),
   );
 });
+
+test("btw targets support optional threadId with collision-free deterministic ids", () => {
+  const thread1 = { kind: "btw", agentId: "parent-a", threadId: "t1" } as const;
+  const thread2 = { kind: "btw", agentId: "parent-a", threadId: "t2" } as const;
+  const legacy = { kind: "btw", agentId: "parent-a" } as const;
+
+  expect(
+    normalizeWorkspaceTabTarget({ kind: "btw", agentId: " parent-a ", threadId: " t1 " }),
+  ).toEqual(thread1);
+  expect(
+    normalizeWorkspaceTabTarget({ kind: "btw", agentId: "parent-a", threadId: "   " }),
+  ).toEqual(legacy);
+
+  expect(workspaceTabTargetsEqual(thread1, { ...thread1 })).toBe(true);
+  expect(workspaceTabTargetsEqual(thread1, thread2)).toBe(false);
+  expect(workspaceTabTargetsEqual(thread1, legacy)).toBe(false);
+
+  expect(buildDeterministicWorkspaceTabId(legacy)).toBe("btw_parent-a");
+  expect(buildDeterministicWorkspaceTabId(thread1)).toBe("btw_8_parent-a_t1");
+  expect(buildDeterministicWorkspaceTabId({ kind: "btw", agentId: "a_b", threadId: "c" })).not.toBe(
+    buildDeterministicWorkspaceTabId({ kind: "btw", agentId: "a", threadId: "b_c" }),
+  );
+});

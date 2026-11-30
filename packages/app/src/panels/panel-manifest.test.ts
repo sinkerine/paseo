@@ -63,6 +63,12 @@ it("btw is a closeable parent-scoped panel with a keyboard-extending compact she
   });
   expect(panelSupportsHost("btw", "sheet")).toBe(true);
   expect(getPanelManifest("btw").resourceKey({ kind: "btw", agentId: "parent" })).toBe("parent");
+  expect(
+    getPanelManifest("btw").resourceKey({ kind: "btw", agentId: "parent", threadId: "thread-1" }),
+  ).toBe("parent:thread-1");
   expect(panelResourceKey({ kind: "btw", agentId: "parent" })).toBe("btw:parent");
+  expect(panelResourceKey({ kind: "btw", agentId: "parent", threadId: "thread-1" })).toBe(
+    "btw:parent:thread-1",
+  );
   expect(panelCanLaunchInPane("btw", ["btw"])).toBe(true);
 });

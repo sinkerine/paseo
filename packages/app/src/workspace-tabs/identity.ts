@@ -24,7 +24,11 @@ export function normalizeWorkspaceTabTarget(
   }
   if (value.kind === "btw") {
     const agentId = trimNonEmpty(value.agentId);
-    return agentId ? { kind: "btw", agentId } : null;
+    if (!agentId) {
+      return null;
+    }
+    const threadId = trimNonEmpty(value.threadId);
+    return threadId ? { kind: "btw", agentId, threadId } : { kind: "btw", agentId };
   }
   if (value.kind === "provider_subagent") {
     const parentAgentId = trimNonEmpty(value.parentAgentId);
@@ -136,7 +140,7 @@ function secondaryWorkspaceTabTargetsEqual(
   right: WorkspaceTabTarget,
 ): boolean {
   if (left.kind === "btw" && right.kind === "btw") {
-    return left.agentId === right.agentId;
+    return left.agentId === right.agentId && (left.threadId ?? null) === (right.threadId ?? null);
   }
   if (left.kind === "browser" && right.kind === "browser") {
     return left.browserId === right.browserId;
@@ -147,6 +151,13 @@ function secondaryWorkspaceTabTargetsEqual(
   if (left.kind === "working_diff" && right.kind === "working_diff") {
     return left.focusPath === right.focusPath && left.focusRequestId === right.focusRequestId;
   }
+  return tertiaryWorkspaceTabTargetsEqual(left, right);
+}
+
+function tertiaryWorkspaceTabTargetsEqual(
+  left: WorkspaceTabTarget,
+  right: WorkspaceTabTarget,
+): boolean {
   if (left.kind === "files" && right.kind === "files") {
     return true;
   }
@@ -209,7 +220,9 @@ export function buildDeterministicWorkspaceTabId(target: WorkspaceTabTarget): st
     return `agent_${target.agentId}`;
   }
   if (target.kind === "btw") {
-    return `btw_${target.agentId}`;
+    return target.threadId
+      ? `btw_${target.agentId.length}_${target.agentId}_${target.threadId}`
+      : `btw_${target.agentId}`;
   }
   if (target.kind === "provider_subagent") {
     return `provider_subagent_${target.parentAgentId.length}_${target.parentAgentId}_${target.subagentId.length}_${target.subagentId}`;

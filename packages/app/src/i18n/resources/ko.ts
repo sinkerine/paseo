@@ -725,6 +725,7 @@ export const ko: TranslationResources = {
         preparingTerminal: "터미널 탭 준비 중",
         preparingTerminalTooltip: "터미널 준비 중...",
         newBrowser: "새 브라우저",
+        newBtw: "새 BTW",
         maximizePane: "창 최대화",
         restorePane: "창 복원",
         closePane: "창 닫기",

@@ -1,6 +1,7 @@
 export interface BtwDiscovery {
-  baseline(threadId: string | null): void;
-  observe(threadId: string | null): boolean;
+  baseline(threadIds: readonly string[]): void;
+  observe(threadIds: readonly string[]): string[];
+  hasSeen(threadId: string): boolean;
 }
 
 /** The first successful list is a baseline; later IDs open once for this mounted parent. */
@@ -8,15 +9,25 @@ export function createBtwDiscovery(): BtwDiscovery {
   let initialized = false;
   const seen = new Set<string>();
   return {
-    baseline(threadId) {
+    baseline(threadIds) {
       if (initialized) return;
-      if (threadId) seen.add(threadId);
+      for (const threadId of threadIds) {
+        if (threadId) seen.add(threadId);
+      }
       initialized = true;
     },
-    observe(threadId) {
-      if (!initialized || !threadId || seen.has(threadId)) return false;
-      seen.add(threadId);
-      return true;
+    observe(threadIds) {
+      if (!initialized) return [];
+      const discovered: string[] = [];
+      for (const threadId of threadIds) {
+        if (!threadId || seen.has(threadId)) continue;
+        seen.add(threadId);
+        discovered.push(threadId);
+      }
+      return discovered;
+    },
+    hasSeen(threadId) {
+      return seen.has(threadId);
     },
   };
 }

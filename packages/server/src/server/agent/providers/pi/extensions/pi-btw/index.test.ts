@@ -110,15 +110,17 @@ describe("pi-btw adapter contract v1", () => {
       subagents: [],
     });
   });
-  test("replacement removes the previous thread and in-memory threads have no file", () => {
+  test("coexisting threads do not evict siblings and in-memory threads have no file", () => {
     const session = piBtw.createSession();
     session.mapRuntimeNotification?.(btwNotification());
     const next = session.mapRuntimeNotification?.(
       btwNotification(btwState({ threadId: "next", sessionFile: null, resumable: false })),
     );
-    expect(next?.subagents?.[0]).toEqual({ type: "remove", id: "btw:thread" });
-    expect(next?.subagents?.[1]).toMatchObject({ id: "btw:next", hasTimeline: false });
+    expect(next?.subagents).toHaveLength(1);
+    expect(next?.subagents?.[0]).toMatchObject({ id: "btw:next", hasTimeline: false });
     expect(next?.childSessions).toEqual([]);
+    const replayed = session.replay?.();
+    expect(replayed?.subagents.map((event) => event.id)).toEqual(["btw:thread", "btw:next"]);
   });
   test.each([
     { version: 2 },
@@ -246,12 +248,20 @@ test("replay preserves the current thread and local error, and never resurrects 
     }),
   );
   host.mapRuntimeNotification(btwNotification(btwState({ threadId: "new", sessionFile: null })));
-  expect(await collect()).toHaveLength(1);
+  expect(await collect()).toHaveLength(2);
   expect(await collect()).toContainEqual(
     expect.objectContaining({
       event: expect.objectContaining({ id: "btw:new", status: "completed", description: null }),
     }),
   );
+  host.mapRuntimeNotification(
+    `${PI_BTW_MARKER} ${JSON.stringify({ parentSessionId: "parent", event: { type: "closed", version: 1, parentSessionId: "parent", threadId: "thread", reason: "cleared" } })}`,
+  );
+  expect(await collect()).toEqual([
+    expect.objectContaining({
+      event: expect.objectContaining({ id: "btw:new", status: "completed", description: null }),
+    }),
+  ]);
   host.mapRuntimeNotification(
     `${PI_BTW_MARKER} ${JSON.stringify({ parentSessionId: "parent", event: { type: "closed", version: 1, parentSessionId: "parent", threadId: "new", reason: "cleared" } })}`,
   );
@@ -259,6 +269,83 @@ test("replay preserves the current thread and local error, and never resurrects 
     btwNotification(btwState({ threadId: "new", sessionFile: null, revision: 10 })),
   );
   expect(await collect()).toEqual([]);
+  host.close();
+});
+
+test("multi-thread replay, per-thread closed removal, and --thread command attribution", async () => {
+  const threadA = "11111111-1111-4111-8111-111111111111";
+  const threadB = "22222222-2222-4222-8222-222222222222";
+  const host = new PiExtensionHost([piBtw]);
+  host.mapRuntimeNotification(
+    btwNotification(btwState({ threadId: threadA, title: "Thread A", sessionFile: null })),
+  );
+  host.mapRuntimeNotification(
+    btwNotification(btwState({ threadId: threadB, title: "Thread B", sessionFile: null })),
+  );
+
+  // Target Thread A explicitly even though Thread B was updated most recently.
+  const cmdA = host.beginOutOfBandCommand("btw", `--thread ${threadA.toUpperCase()} question`);
+  expect(cmdA?.fail(new Error("A failed"))?.events).toEqual([
+    {
+      type: "provider_subagent",
+      provider: "pi",
+      event: {
+        type: "upsert",
+        id: `btw:${threadA}`,
+        status: "failed",
+        description: "A failed",
+        timestamp: expect.any(String),
+      },
+    },
+  ]);
+
+  const collected = [];
+  for await (const event of host.streamHistory()) collected.push(event);
+  expect(collected).toEqual([
+    expect.objectContaining({
+      event: expect.objectContaining({
+        id: `btw:${threadA}`,
+        status: "failed",
+        description: "A failed",
+      }),
+    }),
+    expect.objectContaining({
+      event: expect.objectContaining({
+        id: `btw:${threadB}`,
+        status: "completed",
+        description: null,
+      }),
+    }),
+  ]);
+
+  // Next command completion on Thread A clears only Thread A's local command failure.
+  const cmdA2 = host.beginOutOfBandCommand("btw", `--thread ${threadA} retry`);
+  expect(cmdA2?.complete()?.events).toEqual([
+    expect.objectContaining({
+      event: expect.objectContaining({
+        id: `btw:${threadA}`,
+        status: "completed",
+        description: null,
+      }),
+    }),
+  ]);
+
+  // Closing Thread A leaves Thread B intact.
+  expect(
+    host.mapRuntimeNotification(
+      `${PI_BTW_MARKER} ${JSON.stringify({ parentSessionId: "parent", event: { type: "closed", version: 1, parentSessionId: "parent", threadId: threadA, reason: "cleared" } })}`,
+    )?.events,
+  ).toEqual([
+    { type: "provider_subagent", provider: "pi", event: { type: "remove", id: `btw:${threadA}` } },
+  ]);
+
+  const afterClose = [];
+  for await (const event of host.streamHistory()) afterClose.push(event);
+  expect(afterClose).toEqual([
+    expect.objectContaining({
+      event: expect.objectContaining({ id: `btw:${threadB}` }),
+    }),
+  ]);
   host.close();
 });
 

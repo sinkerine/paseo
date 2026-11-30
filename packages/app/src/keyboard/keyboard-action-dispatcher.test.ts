@@ -216,4 +216,24 @@ describe("keyboard-action-dispatcher", () => {
     expect(replacementHandle).toHaveBeenCalledOnce();
     expect(oldHandle).not.toHaveBeenCalled();
   });
+
+  it("dispatches workspace.tab.target.btw to registered workspace handlers", () => {
+    const handle = vi.fn(() => true);
+    const action: KeyboardActionDefinition = {
+      id: "workspace.tab.target.btw",
+      scope: "workspace",
+    };
+
+    dispatcher.registerHandler({
+      handlerId: "workspace-direct-target-actions",
+      actions: [action.id],
+      enabled: true,
+      priority: 100,
+      isActive: () => true,
+      handle,
+    });
+
+    expect(dispatcher.dispatch(action)).toBe(true);
+    expect(handle).toHaveBeenCalledWith(action);
+  });
 });
