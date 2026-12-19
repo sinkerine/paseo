@@ -27,16 +27,22 @@ gradle.beforeProject { project ->
     project.pluginManager.withPlugin("com.facebook.react") {
         project.afterEvaluate {
             def react = project.extensions.getByName("react")
-            def packagerArgs = react.extraPackagerArgs.get()
+            def packagerArgs = new ArrayList(react.extraPackagerArgs.get())
             if (!packagerArgs.any { it == "--max-workers" || it.startsWith("--max-workers=") }) {
-                react.extraPackagerArgs.addAll(["--max-workers", "1"])
+                packagerArgs.addAll(["--max-workers", "1"])
+                react.extraPackagerArgs.set(packagerArgs)
             }
             def nodeOptions = System.getenv("NODE_OPTIONS") ?: ""
-            def hasNodeHeap = react.nodeExecutableAndArgs.get().any {
+            def nodeArgs = new ArrayList(react.nodeExecutableAndArgs.get())
+            def hasNodeHeap = nodeArgs.any {
                 it.startsWith("--max-old-space-size") || it.startsWith("--max_old_space_size")
             } || nodeOptions.contains("--max-old-space-size") || nodeOptions.contains("--max_old_space_size")
             if (!hasNodeHeap) {
-                react.nodeExecutableAndArgs.add("--max-old-space-size=2048")
+                if (nodeArgs.isEmpty()) {
+                    nodeArgs.add("node")
+                }
+                nodeArgs.add("--max-old-space-size=2048")
+                react.nodeExecutableAndArgs.set(nodeArgs)
             }
         }
     }
