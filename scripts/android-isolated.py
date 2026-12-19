@@ -40,6 +40,14 @@ def environment():
     if not init_script.is_symlink() or init_script.readlink() != source:
         init_script.unlink(missing_ok=True)
         init_script.symlink_to(source)
+    jdk_paths = [p for p in (env.get("JDK17_HOME"), env.get("JAVA_HOME")) if p]
+    if jdk_paths:
+        gradle_props = STATE / "gradle/gradle.properties"
+        gradle_props.write_text(
+            f"org.gradle.java.installations.paths={','.join(jdk_paths)}\n"
+            "org.gradle.java.installations.auto-download=false\n",
+            encoding="utf-8",
+        )
     env.update({
         "HOME": str(STATE / "home"),
         "ANDROID_USER_HOME": str(STATE / "android-home"),

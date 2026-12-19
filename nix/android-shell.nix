@@ -30,7 +30,8 @@ in
 pkgs.mkShell {
   inputsFrom = [ baseShell ];
   packages = [ android.androidsdk pkgs.jdk17 pkgs.jdk21 pkgs.bubblewrap ];
-  JAVA_HOME = "${pkgs.jdk21}";
+  JAVA_HOME = "${pkgs.jdk21}/lib/openjdk";
+  JDK17_HOME = "${pkgs.jdk17}/lib/openjdk";
   ANDROID_HOME = sdk;
   ANDROID_SDK_ROOT = sdk;
   ANDROID_NDK_HOME = "${sdk}/ndk/27.1.12297006";
@@ -39,7 +40,7 @@ pkgs.mkShell {
   shellHook = ''
     export PATH="${sdk}/cmdline-tools/latest/bin:${sdk}/platform-tools:${sdk}/emulator:$PATH"
     # Explicit caller settings take precedence over these development defaults.
-    export GRADLE_OPTS="'-Dorg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m -XX:ActiveProcessorCount=2' -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2 -Dorg.gradle.parallel=true -Dorg.gradle.project.kotlin.compiler.execution.strategy=in-process -Dorg.gradle.java.installations.paths=${pkgs.jdk17},${pkgs.jdk21} -Dorg.gradle.java.installations.auto-download=false ''${GRADLE_OPTS:-} -Dorg.gradle.project.android.aapt2FromMavenOverride=${sdk}/build-tools/36.0.0/aapt2"
+    export GRADLE_OPTS="'-Dorg.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m -XX:ActiveProcessorCount=2' -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2 -Dorg.gradle.parallel=true -Dorg.gradle.project.kotlin.compiler.execution.strategy=in-process -Dorg.gradle.java.installations.paths=${pkgs.jdk17}/lib/openjdk,${pkgs.jdk21}/lib/openjdk -Dorg.gradle.java.installations.auto-download=false ''${GRADLE_OPTS:-} -Dorg.gradle.project.android.aapt2FromMavenOverride=${sdk}/build-tools/36.0.0/aapt2"
     echo "Android SDK ready. Use npm run android:isolated -- <setup|doctor|run|emulator|smoke>."
   '';
 }
