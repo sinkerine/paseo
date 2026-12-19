@@ -1,9 +1,14 @@
-import { useId } from "react";
-import { useKeyboardActionHandler } from "@/hooks/use-keyboard-action-handler";
+import { useMemo } from "react";
+import { useActionHandler } from "@/actions";
 import { useAgentProfiles } from "./internal/use-agent-profiles";
 import type { AgentProfilePicker } from "./internal/use-agent-profile-picker";
 import { useMissingAgentProfileToast } from "./internal/use-missing-profile-toast";
-import { findAgentProfileForShortcut } from "./shortcuts";
+import {
+  agentProfileActionId,
+  agentProfileShortcutKey,
+  findAgentProfileForShortcut,
+  parseAgentProfileActionId,
+} from "./shortcuts";
 
 interface SelectShortcutInput {
   serverId: string | null;
@@ -13,30 +18,36 @@ interface SelectShortcutInput {
 }
 
 export function useAgentProfileSelectShortcut(input: SelectShortcutInput) {
-  const handlerId = useId();
   const { profiles, isSupported } = useAgentProfiles(input.serverId);
   const showMissingProfile = useMissingAgentProfileToast(input.serverId);
-  useKeyboardActionHandler({
-    handlerId,
-    actions: ["agent-profile.select"],
-    enabled: input.enabled && isSupported,
-    priority: 200,
-    handle: (action) => {
-      if (
-        action.id !== "agent-profile.select" ||
-        profiles === null ||
-        !input.onApplyAgentProfile ||
-        !input.agentProfiles
-      )
-        return false;
-      const profile = findAgentProfileForShortcut(profiles, action.profileKey);
-      if (!profile) {
-        showMissingProfile(action.profileKey);
-        return true;
+  const actionIds = useMemo(
+    () =>
+      (profiles ?? []).map((profile) =>
+        agentProfileActionId("agent-profile.select", agentProfileShortcutKey(profile.name)),
+      ),
+    [profiles],
+  );
+  useActionHandler(
+    actionIds,
+    (invocation) => {
+      if (profiles === null || !input.onApplyAgentProfile || !input.agentProfiles) {
+        return { handled: false };
       }
-      if (!input.agentProfiles.rows.some((row) => row.id === profile.id)) return false;
+      const parsed = parseAgentProfileActionId(invocation.actionId);
+      if (!parsed || parsed.action !== "agent-profile.select") {
+        return { handled: false };
+      }
+      const { profileKey } = parsed;
+      const profile = findAgentProfileForShortcut(profiles, profileKey);
+      if (!profile) {
+        showMissingProfile(profileKey);
+        return;
+      }
+      if (!input.agentProfiles.rows.some((row) => row.id === profile.id)) {
+        return { handled: false };
+      }
       input.onApplyAgentProfile(profile.id);
-      return true;
     },
-  });
+    { enabled: input.enabled && isSupported },
+  );
 }

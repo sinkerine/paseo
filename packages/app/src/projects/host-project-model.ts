@@ -5,6 +5,7 @@ import type {
   WorkspaceStructureProject,
 } from "@/projects/workspace-structure";
 import { createProjectViewKey } from "@/projects/workspace-structure";
+import { compareNames, compareText } from "@/utils/collation";
 
 export type HostProjectListItem = WorkspaceStructureProject;
 
@@ -23,6 +24,7 @@ function trimOptional(value: string | undefined): string | undefined {
 export function canCreateWorktreeForProjectKind(
   projectKind: WorkspaceDescriptor["projectKind"],
 ): boolean {
+  // Null when the workspace belongs to no project, which has nothing to make a worktree of.
   return projectKind === "git";
 }
 
@@ -58,15 +60,13 @@ export function hostProjectFromWorkspace(input: {
   if (!input.workspace) {
     return null;
   }
-  const projectId = input.workspace.projectId.trim() || undefined;
-  if (!projectId) {
+  const projectId = input.workspace.projectId?.trim();
+  const iconWorkingDir = input.workspace.projectRootPath?.trim();
+  const projectKind = input.workspace.projectKind;
+  if (!projectId || !iconWorkingDir || !projectKind) {
     return null;
   }
-  const iconWorkingDir = input.workspace.projectRootPath.trim();
-  if (!iconWorkingDir) {
-    return null;
-  }
-  const canCreate = canCreateWorktreeForProjectKind(input.workspace.projectKind);
+  const canCreate = canCreateWorktreeForProjectKind(projectKind);
   return {
     viewKey: createProjectViewKey({
       kind: "placement",
@@ -75,12 +75,12 @@ export function hostProjectFromWorkspace(input: {
     }),
     projectKey: input.workspace.project?.projectKey ?? null,
     projectName: input.workspace.projectDisplayName || projectId,
-    projectKind: input.workspace.projectKind,
+    projectKind,
     iconWorkingDir,
     hosts: [
       {
         serverId: input.serverId,
-        projectId: input.workspace.projectId,
+        projectId,
         iconWorkingDir,
         worktreeSupport: canCreate ? "supported" : "unsupported",
         customIconRevision: input.workspace.projectCustomIconRevision,
@@ -155,14 +155,9 @@ function compareHostProjectsForServer(
   serverId: string,
 ): number {
   return (
-    left.projectName.localeCompare(right.projectName, undefined, {
-      numeric: true,
-      sensitivity: "base",
-    }) ||
-    (getHostProjectId(left, serverId) ?? "").localeCompare(
-      getHostProjectId(right, serverId) ?? "",
-    ) ||
-    left.viewKey.localeCompare(right.viewKey)
+    compareNames(left.projectName, right.projectName) ||
+    compareText(getHostProjectId(left, serverId) ?? "", getHostProjectId(right, serverId) ?? "") ||
+    compareText(left.viewKey, right.viewKey)
   );
 }
 

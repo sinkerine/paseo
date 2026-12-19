@@ -128,6 +128,7 @@ export function revealBtwTab(input: {
   agentId: string;
   threadId?: string | null;
 }): string | null {
+  if (!input.workspaceKey) return null;
   return openWorkspaceTargetAtLocation({
     workspaceKey: input.workspaceKey,
     target: btwTabTarget(input.agentId, input.threadId),

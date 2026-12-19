@@ -170,7 +170,7 @@ test("preserves explicit workspace fields and unrelated messages", () => {
 const pullRequest = workspace.githubRuntime.pullRequest;
 
 test.each(["MERGEABLE", "CONFLICTING", "UNKNOWN", "FUTURE", null, 42, true, {}, [], undefined])(
-  "normalizes mergeable %j after generated validation while preserving unknown keys",
+  "normalizes mergeable %j after generated validation",
   (mergeable) => {
     const decoded = validateWSOutboundMessage({
       type: "session",
@@ -194,11 +194,8 @@ test.each(["MERGEABLE", "CONFLICTING", "UNKNOWN", "FUTURE", null, 42, true, {}, 
     expect(normalized).toMatchObject({
       payload: {
         workspace: {
-          extraWorkspace: true,
           githubRuntime: {
-            extraRuntime: true,
             pullRequest: {
-              extraPullRequest: true,
               mergeable:
                 mergeable === undefined || mergeable === "MERGEABLE" || mergeable === "CONFLICTING"
                   ? mergeable

@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentProfile } from "@getpaseo/protocol/messages";
 import { getShortcutOverrideStore, QUERY_KEY } from "@/hooks/use-keyboard-shortcut-overrides";
-import type { ShortcutOverrides } from "@/keyboard/keyboard-shortcuts";
+import type { ShortcutOverrides } from "@/keyboard/shortcut-override-store";
 import { ProfileShortcutMigration } from "./profile-shortcut-migration";
 
 // Keep the hook, query cache and serialized store real; isolate host profiles and storage I/O.

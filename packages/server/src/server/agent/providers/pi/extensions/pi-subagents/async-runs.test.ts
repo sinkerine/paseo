@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { createTempDirSync, removeTempDirSync } from "../../../../../../test-utils/temp-dir.js";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -206,7 +207,7 @@ describe("async run lifecycle", () => {
 describe("async status files", () => {
   test("validates external files and skips missing, malformed and unknown states", () => {
     mkdirSync(".dev", { recursive: true });
-    const dir = mkdtempSync(join(".dev", "pi-async-status-"));
+    const dir = createTempDirSync("pi-async-status-", { cleanup: "manual" });
     const file = join(dir, "status.json");
     try {
       expect(readAsyncStatus(dir)).toBeUndefined();
@@ -225,7 +226,7 @@ describe("async status files", () => {
       writeFileSync(file, JSON.stringify({ ...snapshot, error: "extra external metadata" }));
       expect(readAsyncStatus(dir)).toEqual(snapshot);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTempDirSync(dir);
     }
   });
 });

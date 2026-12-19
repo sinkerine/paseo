@@ -1,9 +1,13 @@
+import {
+  isPaseoInternalLinkTarget,
+  type PaseoInternalLinkTarget,
+} from "@getpaseo/protocol/internal-link";
+import { openInternalLink } from "@/navigation/open-internal-link";
 import { useEffect, useRef } from "react";
 import { i18n } from "@/i18n/i18next";
 import { listenToDesktopEvent } from "@/desktop/electron/events";
 import { getDesktopHost } from "@/desktop/host";
 import { useStableEvent } from "@/hooks/use-stable-event";
-import { navigateToAgent } from "@/utils/navigate-to-agent";
 import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
 import { useSessionStore } from "@/stores/session-store";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
@@ -181,15 +185,24 @@ export function AgentNavigationListener() {
       void reply(requestId, target);
     });
   }, []);
-  const openAgent = useStableEvent((payload: OpenAgentEventPayload | null) => {
-    const serverId = typeof payload?.serverId === "string" ? payload.serverId.trim() : "";
-    const agentId = typeof payload?.agentId === "string" ? payload.agentId.trim() : "";
-    if (!serverId || !agentId) {
-      return;
-    }
-    if (payload?.focus === false) background.current?.open({ serverId, agentId });
-    else navigateToAgent({ serverId, agentId, pin: true });
-  });
+  const openNavigation = useStableEvent(
+    (payload: (PaseoInternalLinkTarget & { focus?: boolean }) | OpenAgentEventPayload | null) => {
+      if (!payload) return;
+      if (isPaseoInternalLinkTarget(payload)) {
+        if (payload.kind === "agent" && payload.focus === false) {
+          background.current?.open({ serverId: payload.serverId, agentId: payload.agentId });
+        } else {
+          openInternalLink(payload);
+        }
+        return;
+      }
+      const serverId = typeof payload.serverId === "string" ? payload.serverId.trim() : "";
+      const agentId = typeof payload.agentId === "string" ? payload.agentId.trim() : "";
+      if (!serverId || !agentId) return;
+      if (payload.focus === false) background.current?.open({ serverId, agentId });
+      else openInternalLink({ kind: "agent", serverId, agentId });
+    },
+  );
 
   useEffect(() => {
     const host = getDesktopHost();
@@ -205,7 +218,9 @@ export function AgentNavigationListener() {
     const connect = async () => {
       let dispose: (() => void) | null = null;
       try {
-        dispose = await listenToDesktopEvent<OpenAgentEventPayload>("open-agent", openAgent);
+        dispose = await listenToDesktopEvent<
+          (PaseoInternalLinkTarget & { focus?: boolean }) | OpenAgentEventPayload
+        >("open-agent", openNavigation);
         if (disposed) {
           dispose();
           return;
@@ -213,7 +228,7 @@ export function AgentNavigationListener() {
         unlisten = dispose;
         const pending = await ready();
         if (!disposed && pending) {
-          openAgent(pending);
+          openNavigation(pending);
         }
       } catch {
         dispose?.();
@@ -235,7 +250,7 @@ export function AgentNavigationListener() {
       }
       unlisten?.();
     };
-  }, [openAgent]);
+  }, [openNavigation]);
 
   return null;
 }

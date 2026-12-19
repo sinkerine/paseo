@@ -145,7 +145,7 @@ test("rejected Stop retains the accepted question for later provider failure", a
   await store.dispatch({
     key,
     command: { kind: "ask", text: "Q1" },
-    after: { epoch: "epoch", seq: 0 },
+    after: { epoch: "epoch", seq: 0, anchorSeq: 0 },
     send: async () => {},
     submittedAt: 0,
   });
@@ -180,7 +180,7 @@ test.each(["completed", "replaced"] as const)(
     await store.dispatch({
       key,
       command: { kind: "ask", text: "Q1" },
-      after: { epoch: "epoch", seq: 0 },
+      after: { epoch: "epoch", seq: 0, anchorSeq: 0 },
       send: async () => {},
       submittedAt: 0,
     });
@@ -204,14 +204,14 @@ test.each(["completed", "replaced"] as const)(
           id: "q",
           text: "Q1",
           timestamp: new Date("2026-01-02"),
-          timelineCursor: { epoch: "epoch", seq: 1 },
+          timelineCursor: { epoch: "epoch", seq: 1, anchorSeq: 1 },
         },
         {
           kind: "assistant_message",
           id: "a",
           text: "Answer",
           timestamp: new Date("2026-01-02"),
-          timelineCursor: { epoch: "epoch", seq: 2 },
+          timelineCursor: { epoch: "epoch", seq: 2, anchorSeq: 2 },
         },
       ],
     });

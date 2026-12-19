@@ -6,13 +6,9 @@ import {
   normalizeAppSettings,
   type AppSettings,
 } from "@/hooks/use-settings/storage";
-import {
-  DEFAULT_BINDINGS,
-  buildEffectiveBindings,
-  type ShortcutOverrides,
-  normalizeCapturedShortcutCombo,
-  isShortcutCaptureComplete,
-} from "@/keyboard/keyboard-shortcuts";
+import { createCoreRegistries } from "@/core-actions";
+import { isCaptureComplete, normalizeCapturedCombo } from "@/keyboard";
+import type { ShortcutOverrides } from "@/keyboard/shortcut-override-store";
 import { agentProfileShortcutBinding } from "@/agent-profiles/shortcuts";
 import { parseChordString } from "@/keyboard/shortcut-string";
 
@@ -60,9 +56,15 @@ function validateKeys(value: unknown, template: unknown): void {
   }
 }
 
+function coreKeybindingList(overrides: ShortcutOverrides = {}) {
+  const { keybindings } = createCoreRegistries();
+  keybindings.setOverrides(overrides);
+  return keybindings.getBindings();
+}
+
 function shortcutId(parts: string[]): string {
   const id = parts.join(".");
-  const knownBinding = DEFAULT_BINDINGS.some((binding) => binding.id === id);
+  const knownBinding = coreKeybindingList().some((binding) => binding.id === id);
   if (!knownBinding && !agentProfileShortcutBinding(id)) {
     throw new Error(`Unknown shortcut: ${id}. Use paseo app config shortcuts to list binding IDs.`);
   }
@@ -79,9 +81,13 @@ function shortcutValue(
   if (!value.trim())
     throw new Error("A shortcut must contain a key combination; use null to unassign it.");
   parseChordString(value);
-  if (!isShortcutCaptureComplete(id, value.split(" ")))
-    throw new Error("This shortcut must end with a number key.");
-  return normalizeCapturedShortcutCombo(id, value);
+  const binding = coreKeybindingList().find((entry) => entry.id === id);
+  if (binding) {
+    if (!isCaptureComplete(binding, value.split(" ")))
+      throw new Error("This shortcut must end with a number key.");
+    return normalizeCapturedCombo(binding, value);
+  }
+  return value;
 }
 
 function editableSettings(current: AppSettings): Record<string, unknown> {
@@ -98,16 +104,31 @@ export function createAppConfigHandler(owner: AppConfigOwner) {
   async function execute(request: AppConfigRequest): Promise<Record<string, unknown>> {
     if (request.operation === "shortcuts") {
       const overrides = await owner.readShortcuts();
-      const defaults = new Map(DEFAULT_BINDINGS.map((binding) => [binding.id, binding.combo]));
+      const defaults = new Map(coreKeybindingList().map((binding) => [binding.id, binding.combo]));
+      const coreShortcuts = coreKeybindingList(overrides).map((binding) => ({
+        id: binding.id,
+        action: binding.actionId,
+        default: defaults.get(binding.id) ?? null,
+        effective: binding.combo || null,
+        override: overrides[binding.id],
+        platform: binding.when ?? {},
+      }));
+      const profileShortcuts = Object.entries(overrides).flatMap(([id, override]) => {
+        const binding = agentProfileShortcutBinding(id);
+        if (!binding) return [];
+        return [
+          {
+            id: binding.id,
+            action: binding.action,
+            default: null,
+            effective: override || null,
+            override,
+            platform: binding.when ?? {},
+          },
+        ];
+      });
       return {
-        shortcuts: buildEffectiveBindings(overrides).map((binding) => ({
-          id: binding.id,
-          action: binding.action,
-          default: defaults.get(binding.id) ?? null,
-          effective: binding.combo || null,
-          override: overrides[binding.id],
-          platform: binding.when ?? {},
-        })),
+        shortcuts: [...coreShortcuts, ...profileShortcuts],
       };
     }
     const parts = request.path ? partsOf(request.path) : [];

@@ -34,15 +34,6 @@ export function createMarkdownStyles(
     selectionColor: theme.colors.terminal.selectionBackground,
     markdownStyle: {
       paragraph,
-      math: {
-        ...block,
-        fontSize: Math.round(fontSize * 1.2),
-        color: paragraph.color,
-        backgroundColor: "transparent",
-        padding: 4,
-        textAlign: "center",
-      },
-      inlineMath: { color: paragraph.color },
       h1: heading(1.6),
       h2: heading(1.4),
       h3: heading(1.2),
@@ -112,6 +103,17 @@ export function createMarkdownStyles(
       inlineImage: { size: paragraph.lineHeight },
       image: { ...block, height: 320, resizeMode: "contain", borderRadius: 8 },
       thematicBreak: { ...block, color: theme.colors.border, height: 1 },
+      math: {
+        fontSize,
+        color: paragraph.color,
+        backgroundColor: "transparent",
+        padding: 8,
+        ...block,
+        textAlign: "center",
+      },
+      inlineMath: {
+        color: paragraph.color,
+      },
     },
   };
 }

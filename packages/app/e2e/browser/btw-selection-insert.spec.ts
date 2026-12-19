@@ -8,11 +8,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { connectDaemonClient } from "../support/helpers/daemon-client-loader";
 import { submitMessageWithButton } from "../support/helpers/composer";
-import {
-  openSessions,
-  clickSessionRow,
-  expectArchivedAgentFocused,
-} from "../support/helpers/archive-tab";
+import { openArchivedAgent } from "../support/helpers/archive-tab";
 import { waitForSettledPosition } from "../support/helpers/sheet-layout";
 import { installDaemonWebSocketGate } from "../support/helpers/daemon-websocket-gate";
 import { runWorkspaceActionFromCommandCenter } from "../support/helpers/command-center-workspace-actions";
@@ -698,9 +694,7 @@ test("journey 1: real plugin wide selection surfaces, lifecycle and isolation", 
     await expect(
       page.getByTestId(`workspace-tab-agent_${b.agentId}`).filter({ visible: true }),
     ).toHaveCount(0);
-    await openSessions(page);
-    await clickSessionRow(page, "Selection sibling B");
-    await expectArchivedAgentFocused(page, b.agentId);
+    await openArchivedAgent(page, { agentId: b.agentId, inApp: true });
     expect(await replyB.evaluate((element) => element.closest("[data-btw-thread]") === null)).toBe(
       true,
     );
@@ -1127,9 +1121,7 @@ test("real plugin: a retained hidden parent cannot route a BTW quote into the vi
     const archivedAgent = await client.fetchAgent({ agentId: handle.agentId });
     const archivedTitle = archivedAgent?.agent.title;
     if (!archivedTitle) throw new Error("Missing actual archived parent title");
-    await openSessions(page);
-    await clickSessionRow(page, archivedTitle);
-    await expectArchivedAgentFocused(page, handle.agentId);
+    await openArchivedAgent(page, { agentId: handle.agentId, inApp: true });
     await runWorkspaceActionFromCommandCenter(page, "Move tab right");
     const archivedRoot = page
       .locator("[data-chat-composer-owner]")

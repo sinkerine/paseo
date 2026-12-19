@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createAppConfigHandler } from "./app-config";
 import { DEFAULT_CLIENT_SETTINGS } from "@/hooks/use-settings/storage";
-import type { ShortcutOverrides } from "@/keyboard/keyboard-shortcuts";
+import type { ShortcutOverrides } from "@/keyboard/shortcut-override-store";
 
 function setup() {
   let settings = structuredClone(DEFAULT_CLIENT_SETTINGS);

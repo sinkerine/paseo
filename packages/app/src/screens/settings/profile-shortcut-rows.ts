@@ -1,13 +1,19 @@
 import type { TFunction } from "i18next";
 import type { HostAgentProfiles } from "@/agent-profiles";
 import { agentProfileShortcutId, agentProfileShortcutKey } from "@/agent-profiles/shortcuts";
-import type { KeyboardShortcutHelpRow } from "@/keyboard/keyboard-shortcuts";
+export interface ProfileShortcutHelpRow {
+  id: string;
+  label: string;
+  labelKey: string;
+  chord: string | null;
+  note?: string;
+}
 
 export function buildProfileShortcutRows(input: {
   hosts: readonly HostAgentProfiles[];
   hostLabel: (serverId: string) => string;
   t: TFunction;
-}): KeyboardShortcutHelpRow[] {
+}): ProfileShortcutHelpRow[] {
   const names = new Map<string, { name: string; hosts: Set<string> }>();
   for (const host of input.hosts) {
     for (const profile of host.profiles) {

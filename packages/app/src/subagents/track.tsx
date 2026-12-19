@@ -1,29 +1,41 @@
 import type { AgentAddress } from "@getpaseo/protocol/addresses";
 import { useHosts } from "@/runtime/host-runtime";
+import { DEFAULT_HOST_ICON, type HostBadgeModel } from "@/hosts/appearance";
+import { useHostBadges } from "@/hosts/use-host-badges";
+import {
+  selectWorkspaceMetaFacts,
+  WorkspaceMetaLine,
+} from "@/components/sidebar/workspace-meta-row";
+import { useWorkspaceFields } from "@/stores/session-store-hooks";
 import { useCallback, useMemo, type ReactElement, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
-import { Archive, ChevronRight, Unlink } from "lucide-react-native";
+import Archive from "lucide-react-native/icons/archive";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
+import Unlink from "lucide-react-native/icons/unlink";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useProviderIcon } from "@/components/provider-icons";
 import { TREE_INDENT_PER_LEVEL } from "@/components/tree-primitives";
 import { ComposerTrackActions, ComposerTrackPill, ComposerTrackRow } from "@/composer/tracks";
+import { useMenuContext } from "@/components/ui/menu";
 import { mutedIconColorMapping } from "@/components/ui/icon-button-chrome";
 import { ToolbarButton, paneContentToolbarIconSize } from "@/components/ui/pane-content-toolbar";
 import { useIsCompactFormFactor } from "@/constants/layout";
-import { isNative } from "@/constants/platform";
+import { useRevealsWithoutHover } from "@/hooks/hover-reveal";
 import {
   WorkspaceTabIcon,
   type WorkspaceTabPresentation,
 } from "@/screens/workspace/workspace-tab-presentation";
 import type { Theme } from "@/styles/theme";
-import { useAgentFactsLine } from "@/panels/agent-facts-line";
+import { AgentFactsCatalog, useAgentFactsLine } from "@/panels/agent-facts-line";
 import { getPanelManifest } from "@/panels/panel-manifest";
-import type { ProviderSubagentRow, SubagentRow } from "./select";
 import type { SubagentTreeRow } from "./tree";
 import { useSheetPanePage } from "@/screens/workspace/sheet-pane";
 import type { SheetTab } from "@/stores/workspace-layout-store";
+import { isFinishedSubagent } from "./archive-finished";
+import type { PaseoSubagentRow, ProviderSubagentRow, SubagentRow } from "./select";
 import type { ArchiveFinishedStatus } from "./use-archive-finished";
+import { isInOtherWorkspace, selectSubagentMetaItems } from "./workspace-meta";
 import {
   buildSubagentPillPresentation,
   buildSubagentRowPresentationData,
@@ -41,9 +53,11 @@ const foregroundMutedColorMapping = (theme: Theme) => ({
 
 export interface SubagentsTrackProps {
   serverId: string;
+  /** The workspace whose pane lists these subagents; rows from elsewhere say where they run. */
+  workspaceId: string;
   rows: SubagentRow[];
-  treeRows: SubagentTreeRow[];
-  onToggleExpansion: (row: ProviderSubagentRow, expanded: boolean) => void;
+  treeRows?: SubagentTreeRow[];
+  onToggleExpansion?: (row: ProviderSubagentRow, expanded: boolean) => void;
   onOpenSubagent: (address: AgentAddress) => void;
   onOpenProviderSubagent: (parentAgentId: string, subagentId: string) => void;
   /**
@@ -52,6 +66,7 @@ export interface SubagentsTrackProps {
    */
   sheetTabFor: (row: SubagentRow) => SheetTab | null;
   onArchiveSubagent: (address: AgentAddress) => void;
+  onArchiveProviderSubagent?: (parentAgentId: string, subagentId: string) => void;
   onArchiveFinished?: () => void;
   archiveFinishedStatus?: ArchiveFinishedStatus;
   onDetachSubagent?: (address: AgentAddress) => void;
@@ -75,6 +90,7 @@ function useRowPresentation(row: SubagentRow, serverId: string): WorkspaceTabPre
 
 export function SubagentsTrack({
   serverId,
+  workspaceId,
   rows,
   treeRows,
   onToggleExpansion,
@@ -82,16 +98,34 @@ export function SubagentsTrack({
   onOpenProviderSubagent,
   sheetTabFor,
   onArchiveSubagent,
+  onArchiveProviderSubagent,
   onArchiveFinished,
   archiveFinishedStatus = IDLE_ARCHIVE_FINISHED_STATUS,
   onDetachSubagent,
 }: SubagentsTrackProps): ReactElement | null {
   const { t } = useTranslation();
   const sheetPanePage = useSheetPanePage();
+  const hostBadges = useHostBadges({ enabled: true });
+  const currentProjectId = useWorkspaceFields(serverId, workspaceId, selectProjectId);
 
-  const isArchivingFinished = archiveFinishedStatus.kind === "archiving";
+  const resolvedTreeRows: SubagentTreeRow[] = useMemo(
+    () =>
+      treeRows ??
+      rows.map((row) => ({
+        row,
+        depth: 0,
+        hiddenDescendantCount: 0,
+      })),
+    [rows, treeRows],
+  );
+  const handleRowToggleExpansion = useCallback(
+    (row: ProviderSubagentRow, expanded: boolean) => {
+      onToggleExpansion?.(row, expanded);
+    },
+    [onToggleExpansion],
+  );
   const isArchiveFinishedFailed = archiveFinishedStatus.kind === "failed";
-  if (treeRows.length === 0 && !isArchivingFinished && !isArchiveFinishedFailed) {
+  if (resolvedTreeRows.length === 0 && !isArchiveFinishedFailed) {
     return null;
   }
 
@@ -100,82 +134,61 @@ export function SubagentsTrack({
   const segments = rows.length > 0 ? pill.segments : [{ bucket: null, text: t("subagents.title") }];
   const accessibilityLabel = rows.length > 0 ? pill.accessibilityLabel : t("subagents.title");
   const finishedCount = countFinishedSubagents(rows);
-  const showArchiveFinished = finishedCount > 0 || isArchivingFinished || isArchiveFinishedFailed;
-  const sheets = treeRows.map(({ row }) => sheetTabFor(row));
+  const showArchiveFinished = finishedCount > 0 || isArchiveFinishedFailed;
+  const closesOnArchiveFinished = rows.length === finishedCount;
+  const sheets = resolvedTreeRows.map(({ row }) => sheetTabFor(row));
   const pages = sheets.flatMap((sheet) => (sheet ? [sheetPanePage(sheet)] : []));
 
   return (
-    <ComposerTrackPill
-      pages={pages}
-      testID="subagents-track-header"
-      segments={segments}
-      accessibilityLabel={accessibilityLabel}
-      panelTitle={t("subagents.title")}
-    >
-      {showArchiveFinished && onArchiveFinished ? (
-        <ComposerTrackActions divided={rows.length > 0}>
-          <ArchiveFinishedRow
-            status={archiveFinishedStatus}
-            disabled={isArchivingFinished}
-            onPress={onArchiveFinished}
-          />
-        </ComposerTrackActions>
-      ) : null}
-      <SubagentTreeRows
-        serverId={serverId}
-        treeRows={treeRows}
-        onToggleExpansion={onToggleExpansion}
-        onOpenSubagent={onOpenSubagent}
-        onOpenProviderSubagent={onOpenProviderSubagent}
-        sheetTabFor={sheetTabFor}
-        onArchiveSubagent={onArchiveSubagent}
-        onDetachSubagent={onDetachSubagent}
-      />
-    </ComposerTrackPill>
-  );
-}
-
-export type SubagentTreeRowsProps = Pick<
-  SubagentsTrackProps,
-  | "serverId"
-  | "treeRows"
-  | "onToggleExpansion"
-  | "onOpenSubagent"
-  | "onOpenProviderSubagent"
-  | "sheetTabFor"
-  | "onArchiveSubagent"
-  | "onDetachSubagent"
->;
-
-export function SubagentTreeRows({
-  serverId,
-  treeRows,
-  onToggleExpansion,
-  onOpenSubagent,
-  onOpenProviderSubagent,
-  sheetTabFor,
-  onArchiveSubagent,
-  onDetachSubagent,
-}: SubagentTreeRowsProps): ReactElement {
-  return (
     <>
-      {treeRows.map((treeRow) => (
-        <SubagentsTrackRow
-          key={
-            treeRow.row.kind === "paseo"
-              ? `${treeRow.row.address.serverId}:${treeRow.row.id}`
-              : treeRow.row.id
-          }
-          treeRow={treeRow}
-          onToggleExpansion={onToggleExpansion}
-          serverId={serverId}
-          onOpenSubagent={onOpenSubagent}
-          onOpenProviderSubagent={onOpenProviderSubagent}
-          sheetTabId={sheetTabFor(treeRow.row)?.tab.tabId ?? null}
-          onArchiveSubagent={onArchiveSubagent}
-          onDetachSubagent={onDetachSubagent}
-        />
-      ))}
+      {/* The panel mounts its rows on open; their catalogs load while the pill is on screen. */}
+      {rows.map((row) =>
+        row.kind === "paseo" ? (
+          <AgentFactsCatalog
+            key={`${row.address.serverId}:${row.id}`}
+            serverId={row.address.serverId}
+            agentId={row.id}
+          />
+        ) : null,
+      )}
+      <ComposerTrackPill
+        pages={pages}
+        testID="subagents-track-header"
+        segments={segments}
+        accessibilityLabel={accessibilityLabel}
+        panelTitle={t("subagents.title")}
+      >
+        {showArchiveFinished && onArchiveFinished ? (
+          <ComposerTrackActions divided={resolvedTreeRows.length > 0}>
+            <ArchiveFinishedRow
+              status={archiveFinishedStatus}
+              closesOnSelect={closesOnArchiveFinished}
+              onPress={onArchiveFinished}
+            />
+          </ComposerTrackActions>
+        ) : null}
+        {resolvedTreeRows.map((treeRow, index) => (
+          <SubagentsTrackRow
+            key={
+              treeRow.row.kind === "paseo"
+                ? `${treeRow.row.address.serverId}:${treeRow.row.id}`
+                : treeRow.row.id
+            }
+            treeRow={treeRow}
+            onToggleExpansion={handleRowToggleExpansion}
+            serverId={serverId}
+            workspaceId={workspaceId}
+            currentProjectId={currentProjectId}
+            hostBadges={hostBadges}
+            onOpenSubagent={onOpenSubagent}
+            onOpenProviderSubagent={onOpenProviderSubagent}
+            sheetTabId={sheets[index]?.tab.tabId ?? null}
+            onArchiveSubagent={onArchiveSubagent}
+            onArchiveProviderSubagent={onArchiveProviderSubagent}
+            onDetachSubagent={onDetachSubagent}
+          />
+        ))}
+      </ComposerTrackPill>
     </>
   );
 }
@@ -186,14 +199,22 @@ export function SubagentTreeRows({
  */
 function ArchiveFinishedRow({
   status,
-  disabled,
+  closesOnSelect,
   onPress,
 }: {
   status: ArchiveFinishedStatus;
-  disabled: boolean;
+  closesOnSelect: boolean;
   onPress: () => void;
 }): ReactElement {
   const { t } = useTranslation();
+  const { setOpen } = useMenuContext("ArchiveFinishedRow");
+
+  const handlePress = useCallback(() => {
+    onPress();
+    if (closesOnSelect) {
+      setOpen(false);
+    }
+  }, [closesOnSelect, onPress, setOpen]);
 
   const renderRow = useCallback(
     ({ active }: { active: boolean }) => (
@@ -205,11 +226,6 @@ function ArchiveFinishedRow({
         <Text style={styles.rowLabel} numberOfLines={1}>
           {t("subagents.archiveFinishedAction")}
         </Text>
-        {status.kind === "archiving" ? (
-          <Text style={styles.rowTrailing} testID="subagents-track-archive-progress">
-            {status.completedCount}/{status.totalCount}
-          </Text>
-        ) : null}
         {status.kind === "failed" ? (
           <Text style={styles.rowTrailing} testID="subagents-track-archive-failed">
             {t("subagents.archiveFinishedRetry", {
@@ -227,11 +243,10 @@ function ArchiveFinishedRow({
     <ComposerTrackRow
       accessibilityLabel={t("subagents.archiveFinishedAction")}
       testID="subagents-track-archive-finished"
-      disabled={disabled}
-      // Progress and the retry count land on this row, so the panel is where the result of
-      // pressing it shows up. Dismissing would hide the thing the press produces.
+      // Dispatch synchronously across all platforms (bypassing MenuContext's iOS teardown delay),
+      // then close immediately when zero rows remain.
       closeOnSelect={false}
-      onPress={onPress}
+      onPress={handlePress}
     >
       {renderRow}
     </ComposerTrackRow>
@@ -240,6 +255,9 @@ function ArchiveFinishedRow({
 
 interface SubagentsTrackRowProps {
   serverId: string;
+  workspaceId: string;
+  currentProjectId: string | null;
+  hostBadges: ReadonlyMap<string, HostBadgeModel>;
   treeRow: SubagentTreeRow;
   onToggleExpansion: (row: ProviderSubagentRow, expanded: boolean) => void;
   onOpenSubagent: (address: AgentAddress) => void;
@@ -247,27 +265,35 @@ interface SubagentsTrackRowProps {
   /** The sheet page the row opens in place of the list, when it opens in a sheet. */
   sheetTabId: string | null;
   onArchiveSubagent: (address: AgentAddress) => void;
+  onArchiveProviderSubagent?: (parentAgentId: string, subagentId: string) => void;
   onDetachSubagent?: (address: AgentAddress) => void;
 }
 
 function SubagentsTrackRow({
   serverId,
+  workspaceId,
+  currentProjectId,
+  hostBadges,
   treeRow,
   onToggleExpansion,
   onOpenSubagent,
   onOpenProviderSubagent,
   sheetTabId,
   onArchiveSubagent,
+  onArchiveProviderSubagent,
   onDetachSubagent,
 }: SubagentsTrackRowProps): ReactElement {
   const { t } = useTranslation();
   const { row, depth, disclosure, hiddenDescendantCount } = treeRow;
   const isCompact = useIsCompactFormFactor();
+  const revealsWithoutHover = useRevealsWithoutHover();
   const rowServerId = row.kind === "paseo" ? row.address.serverId : serverId;
   const hostLabel = useHosts().find((host) => host.serverId === rowServerId)?.label ?? rowServerId;
   const presentation = useRowPresentation(row, rowServerId);
   const displayLabel =
     presentation.titleState === "loading" ? t("common.states.loading") : presentation.label;
+  const showProviderArchive =
+    row.kind === "provider" && isFinishedSubagent(row) && Boolean(onArchiveProviderSubagent);
   const handlePress = useCallback(() => {
     if (row.kind === "provider") {
       onOpenProviderSubagent(row.parentAgentId, row.id);
@@ -276,8 +302,12 @@ function SubagentsTrackRow({
     }
   }, [onOpenProviderSubagent, onOpenSubagent, row]);
   const handleArchivePress = useCallback(() => {
-    if (row.kind === "paseo") onArchiveSubagent(row.address);
-  }, [onArchiveSubagent, row]);
+    if (row.kind === "paseo") {
+      onArchiveSubagent(row.address);
+    } else if (isFinishedSubagent(row)) {
+      onArchiveProviderSubagent?.(row.parentAgentId, row.id);
+    }
+  }, [onArchiveProviderSubagent, onArchiveSubagent, row]);
   const handleDetachPress = useCallback(() => {
     if (row.kind === "paseo") onDetachSubagent?.(row.address);
   }, [onDetachSubagent, row]);
@@ -286,7 +316,6 @@ function SubagentsTrackRow({
       onToggleExpansion(row, !disclosure.expanded);
     }
   }, [disclosure, onToggleExpansion, row]);
-  const actionsAlwaysVisible = isNative || isCompact;
   const disclosureLabel = disclosure?.expanded
     ? t("subagents.collapseRow")
     : t("subagents.expandRow");
@@ -308,6 +337,7 @@ function SubagentsTrackRow({
       </ToolbarButton>
     );
   }, [disclosure, disclosureLabel, handleToggleExpansion, isCompact, row.id]);
+  const actionsAlwaysVisible = revealsWithoutHover;
 
   const renderRow = useCallback(
     ({ active }: { active: boolean }) => (
@@ -319,7 +349,15 @@ function SubagentsTrackRow({
           </Text>
           {row.kind === "paseo" ? (
             <>
-              <SubagentFacts rowId={row.id} text={rowServerId !== serverId ? hostLabel : ""} />
+              <SubagentLocation
+                row={row}
+                serverId={serverId}
+                workspaceId={workspaceId}
+                currentProjectId={currentProjectId}
+                hostBadge={hostBadges.get(rowServerId) ?? null}
+                hostLabel={hostLabel}
+                compact={isCompact}
+              />
               <PaseoSubagentFacts serverId={rowServerId} agentId={row.id} />
             </>
           ) : (
@@ -335,13 +373,13 @@ function SubagentsTrackRow({
             </Text>
           ) : null}
         </View>
-        {row.kind === "paseo" ? (
+        {row.kind === "paseo" || showProviderArchive ? (
           <SubagentRowActions
             rowId={row.id}
             displayLabel={displayLabel}
             compact={isCompact}
             visible={actionsAlwaysVisible || active}
-            onDetachPress={onDetachSubagent ? handleDetachPress : undefined}
+            onDetachPress={row.kind === "paseo" && onDetachSubagent ? handleDetachPress : undefined}
             onArchivePress={handleArchivePress}
           />
         ) : null}
@@ -357,9 +395,12 @@ function SubagentsTrackRow({
       isCompact,
       onDetachSubagent,
       presentation,
-      row.kind,
-      row.id,
+      row,
+      showProviderArchive,
       serverId,
+      workspaceId,
+      currentProjectId,
+      hostBadges,
       rowServerId,
       hostLabel,
     ],
@@ -377,6 +418,84 @@ function SubagentsTrackRow({
       {renderRow}
     </ComposerTrackRow>
   );
+}
+
+/**
+ * Where a subagent runs, when that is not where its parent does. A row in this workspace says
+ * nothing. A row elsewhere gets the workspace's meta line — host, project, branch, change request,
+ * CI, diff — and a row whose workspace this client does not know falls back to the host name,
+ * which is all the row could say before it knew about workspaces.
+ */
+function SubagentLocation({
+  row,
+  serverId,
+  workspaceId,
+  currentProjectId,
+  hostBadge,
+  hostLabel,
+  compact,
+}: {
+  row: PaseoSubagentRow;
+  serverId: string;
+  workspaceId: string;
+  currentProjectId: string | null;
+  hostBadge: HostBadgeModel | null;
+  hostLabel: string;
+  compact: boolean;
+}) {
+  const rowServerId = row.address.serverId;
+  const crossHost = rowServerId !== serverId;
+  const elsewhere = isInOtherWorkspace({
+    serverId,
+    workspaceId,
+    rowServerId,
+    rowWorkspaceId: row.workspaceId,
+  });
+  const facts = useWorkspaceFields(
+    elsewhere ? rowServerId : null,
+    elsewhere ? (row.workspaceId ?? null) : null,
+    selectWorkspaceMetaFacts,
+  );
+  const items = useMemo(
+    () =>
+      selectSubagentMetaItems({
+        facts,
+        currentProjectId,
+        crossHost,
+        compact,
+      }),
+    [facts, currentProjectId, crossHost, compact],
+  );
+  // The sidebar's badge rules hide the local daemon, and a host the user chose to hide. A row on
+  // another host always says which one, so it falls back to a plain labelled badge.
+  const badge = useMemo(
+    () =>
+      hostBadge ??
+      (crossHost
+        ? {
+            serverId: rowServerId,
+            label: hostLabel,
+            color: "none" as const,
+            icon: DEFAULT_HOST_ICON,
+            showLabel: true,
+          }
+        : null),
+    [hostBadge, crossHost, rowServerId, hostLabel],
+  );
+
+  if (!items) {
+    return <SubagentFacts rowId={row.id} text={crossHost ? hostLabel : ""} />;
+  }
+  if (items.length === 0) return null;
+  return (
+    <View testID={`subagents-track-row-meta-${row.id}`}>
+      <WorkspaceMetaLine items={items} hostBadge={badge} />
+    </View>
+  );
+}
+
+function selectProjectId(workspace: { projectId: string | null }): string | null {
+  return workspace.projectId;
 }
 
 /** The same facts line the agent's sheet shows when it opens without its composer. */

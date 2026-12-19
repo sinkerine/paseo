@@ -1,11 +1,14 @@
 import type { PaseoWorkspace } from "@getpaseo/client";
+import type { WorkspaceDescriptorPayload } from "@getpaseo/protocol/messages";
+import { resolveWorkspaceIsolation } from "@getpaseo/protocol/workspace-isolation";
 import type { OutputSchema } from "../../output/index.js";
 
 export interface WorkspaceRow {
   workspaceId: string;
   project: string;
   name: string;
-  isolation: "local" | "worktree";
+  isolation: "local" | "worktree" | "managed";
+  status: WorkspaceDescriptorPayload["status"];
   cwd: string;
   background: boolean;
 }
@@ -17,6 +20,7 @@ export const workspaceSchema: OutputSchema<WorkspaceRow> = {
     { header: "PROJECT", field: "project", width: 20 },
     { header: "NAME", field: "name", width: 22 },
     { header: "ISOLATION", field: "isolation", width: 10 },
+    { header: "STATUS", field: "status", width: 10 },
     { header: "CWD", field: "cwd", width: 42 },
   ],
 };
@@ -33,9 +37,10 @@ export const workspaceWithBackgroundSchema: OutputSchema<WorkspaceRow> = {
 export function toWorkspaceRow(workspace: PaseoWorkspace): WorkspaceRow {
   return {
     workspaceId: workspace.id,
-    project: workspace.projectDisplayName,
+    project: workspace.projectDisplayName ?? "No project",
     name: workspace.name,
-    isolation: workspace.workspaceKind === "worktree" ? "worktree" : "local",
+    isolation: resolveWorkspaceIsolation(workspace),
+    status: workspace.status,
     cwd: workspace.workspaceDirectory,
     background: workspace.background === true,
   };

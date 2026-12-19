@@ -11,7 +11,7 @@ import {
   type WorkspaceTabPlacement,
   type WorkspaceLayout,
 } from "@/stores/workspace-layout-store";
-import { getPanelInstanceAttributes } from "@/panels/panel-instance-attributes";
+import { getWorkspacePanelAttributes } from "@/panels/panel-instance-attributes";
 import { workspaceTabTargetsEqual } from "@/workspace-tabs/identity";
 import type { WorkspaceTabTarget } from "@/workspace-tabs/model";
 
@@ -19,7 +19,7 @@ export type OpenInSidePaneSource = keyof OpenInSidePanePreferences;
 export type WorkspaceTargetOpenLocation = "main" | "side";
 
 interface OpenWorkspaceTargetInput {
-  workspaceKey: string | null;
+  workspaceKey: string;
   target: WorkspaceTabTarget;
   parentTabId?: string | null;
 }
@@ -34,8 +34,6 @@ interface OpenWorkspaceTargetAtLocationInput extends OpenWorkspaceTargetInput {
 }
 
 interface OpenPreferredWorkspacePreviewInput extends OpenPreferredWorkspaceTargetInput {
-  serverId: string;
-  workspaceId: string;
   explorerSidebarPaneId: string | null;
   lastMainPaneId: string | null;
 }
@@ -67,8 +65,7 @@ function resolveMainPane(input: {
 }
 
 function canReplacePreview(input: {
-  serverId: string;
-  workspaceId: string;
+  workspaceKey: string;
   tabId: string;
   currentTarget: WorkspaceTabTarget;
   nextTarget: WorkspaceTabTarget;
@@ -79,11 +76,7 @@ function canReplacePreview(input: {
   return (
     input.nextTarget.kind === "file" &&
     input.currentTarget.kind === "file" &&
-    !getPanelInstanceAttributes({
-      serverId: input.serverId,
-      workspaceId: input.workspaceId,
-      tabId: input.tabId,
-    }).modified
+    !getWorkspacePanelAttributes(input.workspaceKey, input.tabId).modified
   );
 }
 
@@ -103,7 +96,6 @@ export function openPreferredWorkspaceTarget(
 export function openWorkspaceTargetAtLocation(
   input: OpenWorkspaceTargetAtLocationInput,
 ): string | null {
-  if (!input.workspaceKey) return null;
   const store = useWorkspaceLayoutStore.getState();
   const layout = store.layoutByWorkspace[input.workspaceKey];
   const targetAlreadyExists = Boolean(
@@ -198,7 +190,6 @@ export function showWorkspaceTargetBeside(input: {
 export function openPreferredWorkspacePreview(
   input: OpenPreferredWorkspacePreviewInput,
 ): string | null {
-  if (!input.workspaceKey) return null;
   const store = useWorkspaceLayoutStore.getState();
   const layout = store.layoutByWorkspace[input.workspaceKey];
   if (!layout) return null;
@@ -231,8 +222,7 @@ export function openPreferredWorkspacePreview(
   if (
     activeTab &&
     canReplacePreview({
-      serverId: input.serverId,
-      workspaceId: input.workspaceId,
+      workspaceKey: input.workspaceKey,
       tabId: activeTab.tabId,
       currentTarget: activeTab.target,
       nextTarget: input.target,
@@ -260,7 +250,6 @@ export function openPreferredWorkspacePreview(
  * the target opens like any other.
  */
 export function openWorkspaceTargetBeside(input: OpenWorkspaceTargetInput): string | null {
-  if (!input.workspaceKey) return null;
   if (!canOpenBeside()) {
     return openWorkspaceTargetAtLocation({ ...input, location: "main" });
   }

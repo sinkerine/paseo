@@ -32,7 +32,12 @@ test.each([false, true])(
     const acceptance: BtwDraftAction = { type: "accepted", command: question };
     const order = failureFirst ? [failure, acceptance] : [acceptance, failure];
     const state = apply(
-      { type: "submit", after: { epoch: "epoch", seq: 2 }, submittedAt: 0, command: question },
+      {
+        type: "submit",
+        after: { epoch: "epoch", seq: 2, anchorSeq: 2 },
+        submittedAt: 0,
+        command: question,
+      },
       ...order,
     );
     expect(state.text).toBe(question.text);
@@ -41,15 +46,30 @@ test.each([false, true])(
 );
 test("an accepted question clears and a retry reconciles with its own result", () => {
   const accepted = apply(
-    { type: "submit", after: { epoch: "epoch", seq: 2 }, submittedAt: 0, command: question },
+    {
+      type: "submit",
+      after: { epoch: "epoch", seq: 2, anchorSeq: 2 },
+      submittedAt: 0,
+      command: question,
+    },
     { type: "accepted", command: question },
   );
   expect(accepted.text).toBe("");
   const retried = apply(
-    { type: "submit", after: { epoch: "epoch", seq: 2 }, submittedAt: 0, command: question },
+    {
+      type: "submit",
+      after: { epoch: "epoch", seq: 2, anchorSeq: 2 },
+      submittedAt: 0,
+      command: question,
+    },
     { type: "accepted", command: question },
     { type: "thread", threadId: "thread", status: "failed", updatedAt: "2026-01-01", items: [] },
-    { type: "submit", after: { epoch: "epoch", seq: 2 }, submittedAt: 0, command: question },
+    {
+      type: "submit",
+      after: { epoch: "epoch", seq: 2, anchorSeq: 2 },
+      submittedAt: 0,
+      command: question,
+    },
     { type: "accepted", command: question },
     {
       type: "thread",
@@ -67,7 +87,7 @@ test("an explicit retry starts a new failure marker and clears on acknowledgemen
   const retrying = reduceBtwDraft(failed, {
     type: "submit",
     command: question,
-    after: { epoch: "epoch", seq: 2 },
+    after: { epoch: "epoch", seq: 2, anchorSeq: 2 },
     submittedAt: Date.parse("2026-01-05"),
   });
   const acknowledged = reduceBtwDraft(retrying, accepted);
@@ -78,18 +98,28 @@ test("an explicit retry starts a new failure marker and clears on acknowledgemen
 
 test("a late failure never replaces a newer draft or resurrects text for an unrelated action", () => {
   const edited = apply(
-    { type: "submit", after: { epoch: "epoch", seq: 2 }, submittedAt: 0, command: question },
+    {
+      type: "submit",
+      after: { epoch: "epoch", seq: 2, anchorSeq: 2 },
+      submittedAt: 0,
+      command: question,
+    },
     { type: "accepted", command: question },
     { type: "edit", text: "New unsent draft" },
     { type: "thread", threadId: "thread", status: "failed", updatedAt: "2026-01-01", items: [] },
   );
   expect(edited.text).toBe("New unsent draft");
   const unrelated = apply(
-    { type: "submit", after: { epoch: "epoch", seq: 2 }, submittedAt: 0, command: question },
+    {
+      type: "submit",
+      after: { epoch: "epoch", seq: 2, anchorSeq: 2 },
+      submittedAt: 0,
+      command: question,
+    },
     { type: "accepted", command: question },
     {
       type: "submit",
-      after: { epoch: "epoch", seq: 2 },
+      after: { epoch: "epoch", seq: 2, anchorSeq: 2 },
       submittedAt: 0,
       command: { kind: "inject" },
     },
@@ -100,7 +130,12 @@ test("a late failure never replaces a newer draft or resurrects text for an unre
 
 test("later failed-state metadata does not undo an intentional draft clear", () => {
   const state = apply(
-    { type: "submit", after: { epoch: "epoch", seq: 2 }, submittedAt: 0, command: question },
+    {
+      type: "submit",
+      after: { epoch: "epoch", seq: 2, anchorSeq: 2 },
+      submittedAt: 0,
+      command: question,
+    },
     { type: "accepted", command: question },
     { type: "thread", threadId: "thread", status: "failed", updatedAt: "2026-01-01", items: [] },
     { type: "edit", text: "" },
@@ -109,24 +144,24 @@ test("later failed-state metadata does not undo an intentional draft clear", () 
   expect(state.text).toBe("");
 });
 
-const user: StreamItem = {
+const user: Extract<StreamItem, { kind: "user_message" }> = {
   kind: "user_message",
   id: "own",
   text: question.text,
   timestamp: new Date("2026-01-02"),
-  timelineCursor: { epoch: "epoch", seq: 3 },
+  timelineCursor: { epoch: "epoch", seq: 3, anchorSeq: 3 },
 };
 const answer: StreamItem = {
   kind: "assistant_message",
   id: "answer",
   text: "Answered",
   timestamp: new Date("2026-01-02"),
-  timelineCursor: { epoch: "epoch", seq: 4 },
+  timelineCursor: { epoch: "epoch", seq: 4, anchorSeq: 4 },
 };
-const submit: BtwDraftAction = {
+const submit: Extract<BtwDraftAction, { type: "submit" }> = {
   type: "submit",
   command: question,
-  after: { epoch: "epoch", seq: 2 },
+  after: { epoch: "epoch", seq: 2, anchorSeq: 2 },
   submittedAt: 0,
 };
 const accepted: BtwDraftAction = { type: "accepted", command: question };
@@ -158,7 +193,7 @@ test.each(["completed", "canceled"] as const)(
   },
 );
 test("terminal metadata for an older identical question does not discard recovery", () => {
-  const oldUser = { ...user, timelineCursor: { epoch: "epoch", seq: 1 } };
+  const oldUser = { ...user, timelineCursor: { epoch: "epoch", seq: 1, anchorSeq: 1 } };
   const state = apply(
     submit,
     accepted,
@@ -252,8 +287,8 @@ test("canonical ask matching excludes older repeats, other epochs and other clie
   const state = apply(submit);
   if (!state.submitted) throw new Error("Missing submitted ask");
   const items: StreamItem[] = [
-    { ...user, timelineCursor: { epoch: "epoch", seq: 1 } },
-    { ...user, timelineCursor: { epoch: "old", seq: 9 } },
+    { ...user, timelineCursor: { epoch: "epoch", seq: 1, anchorSeq: 1 } },
+    { ...user, timelineCursor: { epoch: "old", seq: 9, anchorSeq: 9 } },
     { ...user, text: "Other client" },
     user,
   ];

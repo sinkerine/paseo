@@ -4,7 +4,7 @@ import { btwTabTarget, createBtwThreadId, revealBtwTab } from "./tab";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { MessagesSquare } from "lucide-react-native";
+import MessagesSquare from "lucide-react-native/icons/messages-square";
 import invariant from "tiny-invariant";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { usePaneContext } from "@/panels/pane-context";
@@ -49,7 +49,8 @@ function useBtwDescriptor(
 }
 
 function BtwPanel() {
-  const { serverId, workspaceId, target, retargetCurrentTab } = usePaneContext();
+  const { workspace, target, retargetCurrentTab } = usePaneContext();
+  const { serverId, workspaceId } = workspace;
   invariant(target.kind === "btw", "BtwPanel requires a BTW target");
   const agentId = target.agentId;
   const targetThreadId = target.threadId;
@@ -143,7 +144,9 @@ function BtwPanel() {
               threadId: nextThreadId,
               replaceThreadId: effectiveThreadId,
             }),
-          after: current?.epoch ? { epoch: current.epoch, seq: current.lastSeq } : null,
+          after: current?.epoch
+            ? { epoch: current.epoch, seq: current.lastSeq, anchorSeq: current.lastSeq }
+            : null,
         });
         if (!request) return;
         pendingSendLanding.current = false;
@@ -163,7 +166,9 @@ function BtwPanel() {
         key,
         command,
         send,
-        after: current?.epoch ? { epoch: current.epoch, seq: current.lastSeq } : null,
+        after: current?.epoch
+          ? { epoch: current.epoch, seq: current.lastSeq, anchorSeq: current.lastSeq }
+          : null,
       });
       if (!request) return;
       pendingSendLanding.current = command.kind === "ask";

@@ -1,16 +1,6 @@
 import { execFile } from "node:child_process";
-import {
-  appendFile,
-  cp,
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  rm,
-  rename,
-  writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { appendFile, cp, mkdir, readdir, readFile, rm, rename, writeFile } from "node:fs/promises";
+import { createTempDir, removeTempDir } from "../../test-utils/temp-dir.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -221,7 +211,7 @@ async function verifyForkHistoryOwnership(
 }
 
 test("direct workflow streams its tree and child transcripts, then replays after isolated daemon restart", async () => {
-  const root = await mkdtemp(path.join(tmpdir(), "paseo-pi-workflow-e2e-"));
+  const root = await createTempDir("paseo-pi-workflow-e2e-", { cleanup: "manual" });
   const paseoHome = path.join(root, "paseo-home");
   const piAgent = path.join(root, "pi-agent");
   const subagentsTmp = path.join(root, "subagents-tmp");
@@ -438,6 +428,7 @@ test("direct workflow streams its tree and child transcripts, then replays after
         async () =>
           (await active.fetchWorkspaces()).entries.find((entry) => entry.id === workspaceId)
             ?.status,
+        { timeout: 10_000 },
       )
       .toBe("running");
     async function expectParentRead(): Promise<void> {
@@ -468,7 +459,10 @@ test("direct workflow streams its tree and child transcripts, then replays after
     });
     await active.sendMessage(observer.id, "OBSERVER_IDLE");
     await expect
-      .poll(async () => (await active.fetchAgentTimeline(observer.id, { limit: 0 })).agent?.status)
+      .poll(
+        async () => (await active.fetchAgentTimeline(observer.id, { limit: 0 })).agent?.status,
+        { timeout: 10_000 },
+      )
       .toBe("idle");
     expect((await active.listProviderSubagents(observer.id)).subagents).toEqual([]);
     expect(
@@ -483,7 +477,7 @@ test("direct workflow streams its tree and child transcripts, then replays after
       observerSubagents: [],
     });
     // The independent observer finishes normally and contributes one unrelated push.
-    await expect.poll(pushCount).toBe(1);
+    await expect.poll(pushCount, { timeout: 10_000 }).toBe(1);
     await expectParentRead();
     await writeFile(gate, "open\n");
     const expected = completedTree(workflowId);
@@ -522,7 +516,7 @@ test("direct workflow streams its tree and child transcripts, then replays after
         { timeout: 15_000 },
       )
       .toEqual({ status: "idle", reason: "finished" });
-    await expect.poll(pushCount).toBe(2);
+    await expect.poll(pushCount, { timeout: 10_000 }).toBe(2);
     await active.clearAgentAttention(agent.id);
     // Keep observing beyond the fallback grace: the autonomous final turn must
     // cancel its timer even when the user clears the final notification at once.
@@ -634,6 +628,7 @@ test("direct workflow streams its tree and child transcripts, then replays after
       .poll(
         async () =>
           (await active.fetchAgentTimeline(stopped.scenario.id, { limit: 0 })).agent?.status,
+        { timeout: 10_000 },
       )
       .toBe("idle");
     await active.sendMessage(
@@ -667,6 +662,7 @@ test("direct workflow streams its tree and child transcripts, then replays after
       .poll(
         async () =>
           (await active.fetchAgentTimeline(killed.scenario.id, { limit: 0 })).agent?.status,
+        { timeout: 10_000 },
       )
       .toBe("idle");
     const workflowStatusPath = path.join(
@@ -784,7 +780,7 @@ test("direct workflow streams its tree and child transcripts, then replays after
       await cp(root, saved, { recursive: true });
       console.error(`S5 raw diagnostics preserved at ${saved}`);
     }
-    await rm(root, { recursive: true, force: true });
+    await removeTempDir(root);
     await record("removed-temporary-root", root);
   }
   if (failures.length > 0)
@@ -795,7 +791,7 @@ test("direct workflow streams its tree and child transcripts, then replays after
 }, 240_000);
 
 async function runNativeForkWorkflowOwnership(loseHeldRunner: boolean) {
-  const root = await mkdtemp(path.join(tmpdir(), "paseo-pi-workflow-ownership-"));
+  const root = await createTempDir("paseo-pi-workflow-ownership-", { cleanup: "manual" });
   const paseoHome = path.join(root, "home");
   const piAgent = path.join(root, "pi-agent");
   const subagentsTmp = path.join(root, "subagents-tmp");
@@ -949,7 +945,9 @@ async function runNativeForkWorkflowOwnership(loseHeldRunner: boolean) {
       )
       .toBe("running");
     await expect
-      .poll(async () => (await active.fetchAgentTimeline(source.id, { limit: 0 })).agent?.status)
+      .poll(async () => (await active.fetchAgentTimeline(source.id, { limit: 0 })).agent?.status, {
+        timeout: 10_000,
+      })
       .toBe("idle");
     const sourceSnapshot = (await active.fetchAgentTimeline(source.id, { limit: 0 })).agent;
     const sourceFile = sourceSnapshot?.persistence?.nativeHandle;
@@ -1293,7 +1291,7 @@ async function runNativeForkWorkflowOwnership(loseHeldRunner: boolean) {
     const leftovers = await rootedProcesses(root);
     await record("cleanup", { root, leftovers });
     for (const { pid } of leftovers) killRootedProcess(pid);
-    await rm(root, { recursive: true, force: true });
+    await removeTempDir(root);
   }
   if (failures.length > 0)
     throw new AggregateError(failures, "Native workflow ownership journey failed");

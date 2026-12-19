@@ -1,14 +1,18 @@
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useKeyboardActionHandler } from "@/hooks/use-keyboard-action-handler";
+import { useActionHandler } from "@/actions";
 import { useHostRuntimeClient } from "@/runtime/host-runtime";
 import { useToast } from "@/contexts/toast-context";
 import { toErrorMessage } from "@/utils/error-messages";
 import { buildWorkspaceDraftAgentConfig } from "@/screens/workspace/workspace-draft-agent-config";
 import { materializeAgentProfile } from "./internal/materialize-profile";
 import { useAgentProfiles } from "./internal/use-agent-profiles";
-
-import { findAgentProfileForShortcut } from "./shortcuts";
+import {
+  agentProfileActionId,
+  agentProfileShortcutKey,
+  findAgentProfileForShortcut,
+  parseAgentProfileActionId,
+} from "./shortcuts";
 import { useMissingAgentProfileToast } from "./internal/use-missing-profile-toast";
 
 interface StartShortcutInput {
@@ -26,20 +30,29 @@ export function useAgentProfileStartShortcut(input: StartShortcutInput) {
   const { profiles, isSupported } = useAgentProfiles(input.serverId);
   const pending = useRef(false);
   const showMissingProfile = useMissingAgentProfileToast(input.serverId);
-  useKeyboardActionHandler({
-    handlerId: `profile-start:${input.serverId}:${input.workspaceId}`,
-    actions: ["agent-profile.start"],
-    enabled: input.enabled && isSupported,
-    priority: 100,
-    handle: (action) => {
-      if (action.id !== "agent-profile.start" || profiles === null) return false;
-      const profile = findAgentProfileForShortcut(profiles, action.profileKey);
-      if (!profile) {
-        showMissingProfile(action.profileKey);
-        return true;
+  const actionIds = useMemo(
+    () =>
+      (profiles ?? []).map((profile) =>
+        agentProfileActionId("agent-profile.start", agentProfileShortcutKey(profile.name)),
+      ),
+    [profiles],
+  );
+  useActionHandler(
+    actionIds,
+    (invocation) => {
+      if (profiles === null) return { handled: false };
+      const parsed = parseAgentProfileActionId(invocation.actionId);
+      if (!parsed || parsed.action !== "agent-profile.start") {
+        return { handled: false };
       }
-      if (!client || !input.cwd || !input.workspaceId) return false;
-      if (pending.current) return true;
+      const { profileKey } = parsed;
+      const profile = findAgentProfileForShortcut(profiles, profileKey);
+      if (!profile) {
+        showMissingProfile(profileKey);
+        return;
+      }
+      if (!client || !input.cwd || !input.workspaceId) return { handled: false };
+      if (pending.current) return;
       pending.current = true;
       const dismissPending = toast.show(
         t("settings.shortcuts.profiles.starting", { name: profile.name }),
@@ -66,7 +79,7 @@ export function useAgentProfileStartShortcut(input: StartShortcutInput) {
         .finally(() => {
           pending.current = false;
         });
-      return true;
     },
-  });
+    { enabled: input.enabled && isSupported },
+  );
 }

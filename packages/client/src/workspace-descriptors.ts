@@ -135,7 +135,8 @@ export function normalizeWorkspaceDescriptors(
           ...message.payload,
           entries: message.payload.entries.map((entry) => ({
             ...entry,
-            project: normalizeProjectPlacement(entry.project),
+            project:
+              entry.project == null ? entry.project : normalizeProjectPlacement(entry.project),
           })),
         },
       };
@@ -160,6 +161,14 @@ export function normalizeWorkspaceDescriptors(
             message.payload.project == null
               ? message.payload.project
               : normalizeProjectPlacement(message.payload.project),
+        },
+      };
+    case "fetch_workspace_response":
+      return {
+        ...message,
+        payload: {
+          ...message.payload,
+          workspace: normalizeNullableWorkspace(message.payload.workspace),
         },
       };
     case "fetch_workspaces_response":

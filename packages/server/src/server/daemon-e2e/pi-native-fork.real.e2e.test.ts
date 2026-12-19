@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { createTempDir, removeTempDir } from "../../test-utils/temp-dir.js";
+import { homedir } from "node:os";
 import path from "node:path";
 import pino from "pino";
 import { expect, test } from "vitest";
@@ -100,7 +101,7 @@ async function verifyRestartedBranches(
 }
 
 test("native Pi forks and clone retain independent native history across an isolated restart", async () => {
-  const root = await mkdtemp(path.join(tmpdir(), "paseo-real-native-fork-"));
+  const root = await createTempDir("paseo-real-native-fork-", { cleanup: "manual" });
   const cwd = path.join(root, "work");
   const piAgent = path.join(root, "pi-agent");
   await mkdir(cwd);
@@ -338,13 +339,13 @@ test("native Pi forks and clone retain independent native history across an isol
   } finally {
     await client?.close();
     await daemon?.close();
-    await rm(root, { recursive: true, force: true });
+    await removeTempDir(root);
   }
 }, 300_000);
 
 // The actual installed goal-x extension owns files/scheduling. Only model output is local and deterministic.
 test("native branching preserves installed goal-x source ownership and never wakes the destination", async () => {
-  const root = await mkdtemp(path.join(tmpdir(), "paseo-native-goal-owner-"));
+  const root = await createTempDir("paseo-native-goal-owner-", { cleanup: "manual" });
   const cwd = path.join(root, "work");
   const piAgent = path.join(root, "pi-agent");
   await mkdir(cwd);
@@ -484,6 +485,6 @@ test("native branching preserves installed goal-x source ownership and never wak
     await writeFile(environment.PASEO_NATIVE_GOAL_GATE, "open");
     await client.close();
     await daemon.close();
-    await rm(root, { recursive: true, force: true });
+    await removeTempDir(root);
   }
 }, 90_000);

@@ -41,6 +41,15 @@ describe("project-placement", () => {
 
     expect(resolved).toBe(existing);
   });
+
+  it("keeps an agent whose workspace belongs to no project without a project", () => {
+    expect(
+      resolveProjectPlacement({
+        projectPlacement: null,
+        cwd: "/home/me/.paseo/workspaces/scratch",
+      }),
+    ).toBeNull();
+  });
 });
 
 it("normalizes an older placement through the shared client boundary", () => {
@@ -59,7 +68,7 @@ it("normalizes an older placement through the shared client boundary", () => {
       },
     },
   });
-  expect(placement.checkout).toEqual({
+  expect(placement?.checkout).toEqual({
     cwd: "/repo/sub",
     isGit: true,
     currentBranch: null,

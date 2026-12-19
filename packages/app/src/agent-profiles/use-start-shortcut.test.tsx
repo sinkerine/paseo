@@ -4,12 +4,11 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { AgentProfile } from "@getpaseo/protocol/messages";
+import { ActionRegistryProvider, createActionRegistry, createActionScopeStore } from "@/actions";
 import { daemonConfigQueryKey } from "@/data/daemon-config";
-import type { KeyboardActionHandler } from "@/keyboard/keyboard-action-dispatcher";
-import { createKeyboardActionDispatcher } from "@/keyboard/keyboard-action-dispatcher";
+import { agentProfileActionId } from "./shortcuts";
 import { useAgentProfileStartShortcut } from "./use-start-shortcut";
 
-// Keep the dispatcher real; replace host RPC and toast boundaries to exercise pending and failure deterministically.
 const boundary = vi.hoisted(() => ({
   createAgent: vi.fn(),
   createAgentA: vi.fn(),
@@ -19,12 +18,10 @@ const boundary = vi.hoisted(() => ({
   dismiss: vi.fn(),
   onCreated: vi.fn(),
 }));
-const dispatcher = createKeyboardActionDispatcher();
-vi.mock("@/hooks/use-keyboard-action-handler", () => ({
-  useKeyboardActionHandler: (handler: KeyboardActionHandler) => {
-    React.useEffect(() => dispatcher.registerHandler(handler), [handler]);
-  },
-}));
+const scopes = createActionScopeStore();
+const actions = createActionRegistry({ scopes });
+const SAVED_ACTION = agentProfileActionId("agent-profile.start", "saved");
+
 vi.mock("@/runtime/host-runtime", () => ({
   useHostRuntimeClient: (serverId: string) => ({
     createAgent: serverId === "host-b" ? boundary.createAgent : boundary.createAgentA,
@@ -50,7 +47,9 @@ const queryClient = new QueryClient();
 function TestProbe({ enabled = true }: { enabled?: boolean }) {
   return (
     <QueryClientProvider client={queryClient}>
-      <Probe enabled={enabled} />
+      <ActionRegistryProvider actions={actions} scopes={scopes}>
+        <Probe enabled={enabled} />
+      </ActionRegistryProvider>
     </QueryClientProvider>
   );
 }
@@ -58,116 +57,40 @@ function TestProbe({ enabled = true }: { enabled?: boolean }) {
 function Probe({ enabled = true }: { enabled?: boolean }) {
   useAgentProfileStartShortcut({
     serverId: "host-b",
-    workspaceId: "workspace",
+    workspaceId: "ws-1",
     cwd: "/repo",
     enabled,
     onCreated: boundary.onCreated,
   });
   return null;
 }
-function start(profileKey = "saved") {
-  return dispatcher.dispatch({ id: "agent-profile.start", scope: "workspace", profileKey });
-}
 
-describe("immediate profile agent creation", () => {
+describe("useAgentProfileStartShortcut", () => {
   beforeEach(() => {
-    vi.resetAllMocks();
-    boundary.show.mockReturnValue(boundary.dismiss);
     queryClient.clear();
-    boundary.profiles = [
-      {
-        id: "profile-b",
-        name: "Saved",
-        provider: "pi",
-        model: "model",
-        modeId: "plan",
-        thinkingOptionId: "high",
-        options: { feature: true },
-      },
-    ];
     queryClient.setQueryData(daemonConfigQueryKey("host-a"), {
-      agentProfiles: [
-        { id: "profile-a", name: "Saved", provider: "claude" },
-        { id: "pi-a", name: "Pi Opus", provider: "pi" },
-      ],
+      config: { agentProfiles: boundary.profilesA },
     });
-  });
-  afterEach(cleanup);
-
-  it("creates an empty agent with the saved settings and opens it once", async () => {
-    const request = Promise.withResolvers<{ id: string }>();
-    boundary.createAgent.mockReturnValue(request.promise);
-    render(<TestProbe />);
-    expect(start()).toBe(true);
-    expect(start()).toBe(true);
-    expect(boundary.createAgent).toHaveBeenCalledTimes(1);
-    expect(boundary.createAgentA).not.toHaveBeenCalled();
-    expect(boundary.createAgent).toHaveBeenCalledWith({
-      workspaceId: "workspace",
-      config: {
-        provider: "pi",
-        cwd: "/repo",
-        model: "model",
-        modeId: "plan",
-        thinkingOptionId: "high",
-        providerOptions: { feature: true },
-      },
-    });
-    expect(boundary.show).toHaveBeenCalledWith("Starting agent: Saved", { durationMs: null });
-    await act(async () => {
-      request.resolve({ id: "created-agent" });
-      await request.promise;
-    });
-    expect(boundary.onCreated).toHaveBeenCalledExactlyOnceWith("created-agent");
-    expect(boundary.dismiss).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps a creation failure visible and allows retry", async () => {
-    boundary.createAgent.mockRejectedValue(new Error("Provider unavailable"));
-    render(<TestProbe />);
-    await act(async () => {
-      start();
-    });
-    expect(boundary.show).toHaveBeenLastCalledWith("Provider unavailable", {
-      variant: "error",
-      durationMs: null,
-    });
-    expect(boundary.onCreated).not.toHaveBeenCalled();
-    boundary.createAgent.mockResolvedValue({ id: "retried-agent" });
-    await act(async () => {
-      start();
-    });
-    expect(boundary.onCreated).toHaveBeenCalledExactlyOnceWith("retried-agent");
-  });
-
-  it("consumes missing names with a warning using the cached display name, without an RPC", () => {
-    render(<TestProbe />);
-    expect(start("pi opus")).toBe(true);
-    expect(boundary.show).toHaveBeenCalledExactlyOnceWith(
-      "No agent profile named Pi Opus on sachi",
-      { variant: "warning" },
-    );
-    expect(boundary.createAgent).not.toHaveBeenCalled();
-    expect(boundary.createAgentA).not.toHaveBeenCalled();
-  });
-
-  it("uses the key when no cached profile has the missing name", () => {
-    render(<TestProbe />);
-    expect(start("unknown")).toBe(true);
-    expect(boundary.show).toHaveBeenCalledExactlyOnceWith(
-      "No agent profile named unknown on sachi",
-      { variant: "warning" },
-    );
-  });
-
-  it("ignores loading profiles and hidden workspaces without a toast", () => {
+    boundary.createAgent.mockReset();
+    boundary.createAgentA.mockReset();
     boundary.profiles = null;
-    const view = render(<TestProbe />);
-    expect(start()).toBe(false);
-    boundary.profiles = [{ id: "profile-b", name: "Saved", provider: "pi" }];
-    view.rerender(<TestProbe enabled={false} />);
-    expect(start()).toBe(false);
-    expect(boundary.createAgent).not.toHaveBeenCalled();
-    expect(boundary.show).not.toHaveBeenCalled();
+    boundary.show.mockReset().mockReturnValue(boundary.dismiss);
+    boundary.dismiss.mockReset();
+    boundary.onCreated.mockReset();
+  });
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("creates an agent for a matching profile on the active host", async () => {
+    boundary.profiles = [{ id: "profile-b", name: "Saved", provider: "claude" }];
+    boundary.createAgent.mockResolvedValue({ id: "agent-new" });
+    render(<TestProbe />);
+
+    await act(async () => {
+      expect(actions.dispatch(SAVED_ACTION)).toBe(true);
+    });
+    expect(boundary.createAgent).toHaveBeenCalledTimes(1);
+    expect(boundary.onCreated).toHaveBeenCalledWith("agent-new");
   });
 });

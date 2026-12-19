@@ -6,6 +6,8 @@ import { useTranslation } from "react-i18next";
 import { useCheckoutCommitsQuery, type CheckoutCommitsQueryResult } from "@/git/use-commits-query";
 import { ThemedChevron, chevronColorMapping } from "@/git/themed-chevron";
 import { treeRowPaddingLeft } from "@/components/tree-primitives";
+import { ScrollView } from "@/components/ui/scroll-view";
+import { normalizeBranchOptionName } from "@/utils/branch-suggestions";
 import { CommitRow } from "./commit-row";
 
 interface CommitsSectionProps {
@@ -54,26 +56,29 @@ function CommitsSectionContent({
   if (query.status !== "loaded") {
     return <CommitsSectionSkeleton />;
   }
-  const commits = query.data.commits;
-  if (commits.length === 0) {
+  const workspaceCommits = query.data.commits.filter((commit) => !commit.isOnBase);
+  const baseRef = normalizeBranchOptionName(query.data.baseRef) ?? t("workspace.git.diff.base");
+  if (workspaceCommits.length === 0) {
     return (
-      <View style={styles.emptyRow} testID="commits-section-empty">
-        <Text style={styles.emptyText}>{t("workspace.git.diff.commits.empty")}</Text>
+      <View style={styles.noWorkspaceCommitsRow} testID="commits-section-no-workspace-commits">
+        <Text style={styles.noWorkspaceCommitsText}>
+          {t("workspace.git.diff.commits.noneAhead", { baseRef })}
+        </Text>
       </View>
     );
   }
   return (
-    <View style={styles.list}>
-      {commits.map((commit, index) => (
+    <ScrollView style={styles.scrollView} contentContainerStyle={styles.list}>
+      {workspaceCommits.map((commit, index) => (
         <CommitRow
           key={commit.sha}
           commit={commit}
           isFirst={index === 0}
-          isLast={index === commits.length - 1}
+          isLast={index === workspaceCommits.length - 1}
           onCommitPress={onCommitPress}
         />
       ))}
-    </View>
+    </ScrollView>
   );
 }
 
@@ -108,7 +113,10 @@ export function CommitsSection({
   if (query.status === "unsupported") {
     return null;
   }
-  const commitCount = query.status === "loaded" ? query.data.commits.length : null;
+  const commitCount =
+    query.status === "loaded"
+      ? query.data.commits.filter((commit) => !commit.isOnBase).length
+      : null;
 
   return (
     <View style={containerStyle}>
@@ -142,6 +150,10 @@ export function CommitsSection({
 
 const styles = StyleSheet.create((theme) => ({
   container: {
+    // Keep room for changed files; short histories still use their natural height.
+    maxHeight: "50%",
+    flexShrink: 1,
+    minHeight: 0,
     borderTopWidth: theme.borderWidth[1],
     borderTopColor: theme.colors.border,
   },
@@ -181,7 +193,12 @@ const styles = StyleSheet.create((theme) => ({
   list: {
     paddingBottom: theme.spacing[1],
   },
-  emptyRow: {
+  scrollView: {
+    flexGrow: 0,
+    flexShrink: 1,
+    minHeight: 0,
+  },
+  noWorkspaceCommitsRow: {
     flexDirection: "row",
     alignItems: "center",
     paddingLeft: theme.spacing[2],
@@ -189,7 +206,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingTop: theme.spacing[1],
     paddingBottom: theme.spacing[2],
   },
-  emptyText: {
+  noWorkspaceCommitsText: {
     fontSize: theme.fontSize.sm,
     color: theme.colors.foregroundMuted,
   },

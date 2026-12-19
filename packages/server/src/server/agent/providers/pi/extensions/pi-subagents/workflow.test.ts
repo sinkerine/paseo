@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "vitest";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { createTempDirSync, removeTempDirSync } from "../../../../../../test-utils/temp-dir.js";
 import { join } from "node:path";
 import type {
   ProviderSubagentInputEvent,
@@ -30,11 +30,11 @@ const childId = workflowRunSubagentId(runId, "T1-implement");
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  for (const root of roots.splice(0)) removeTempDirSync(root);
 });
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "paseo-workflow-"));
+  const root = createTempDirSync("paseo-workflow-", { cleanup: "manual" });
   roots.push(root);
   const asyncDir = join(root, runId);
   mkdirSync(asyncDir);

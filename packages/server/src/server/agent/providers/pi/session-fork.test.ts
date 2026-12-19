@@ -1,5 +1,5 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
+import { createTempDir, removeTempDir } from "../../../../test-utils/temp-dir.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { NativeSessionForkFramingSchema } from "../../native-fork-framing.js";
@@ -128,7 +128,7 @@ describe("Pi native session fork mapping", () => {
   });
 
   test("reads a live append without mutating bytes and refuses broken ancestry", async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), "pi-fork-path-"));
+    const directory = await createTempDir("pi-fork-path-", { cleanup: "manual" });
     const file = path.join(directory, "session.jsonl");
     const bytes = await readFile(fixture, "utf8");
     try {
@@ -139,7 +139,7 @@ describe("Pi native session fork mapping", () => {
         code: "boundary_not_found",
       });
     } finally {
-      await rm(directory, { recursive: true, force: true });
+      await removeTempDir(directory);
     }
   });
 });

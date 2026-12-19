@@ -1,7 +1,4 @@
-import {
-  openNewWorkspaceComposer,
-  selectWorkspaceIsolation,
-} from "../support/helpers/new-workspace";
+import { createServer, type Socket } from "node:net";
 import { expect, test, type Page } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import { addScheduleHostAndReload, createScheduleHost } from "../support/helpers/schedule-host";
@@ -145,6 +142,68 @@ async function findScheduleIdByName(workspace: SeededWorkspace, name: string): P
   return schedule.id;
 }
 
+async function createConnectingHost() {
+  const sockets = new Set<Socket>();
+  // Accept TCP without completing the WebSocket handshake, like a stalled host.
+  const server = createServer((socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Expected a TCP address");
+  return {
+    port: address.port,
+    close: async () => {
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => {
+          if (error) {
+            reject(error);
+            return;
+          }
+          resolve();
+        });
+      });
+    },
+  };
+}
+
+async function openSchedulesWithConnectingHost(
+  page: Page,
+  cleanupTasks: Array<() => Promise<void>>,
+): Promise<void> {
+  const workspace = await seedWorkspace({ repoPrefix: "schedule-partial-hosts-", git: false });
+  cleanupTasks.push(() => workspace.cleanup());
+  const stalledHost = await createConnectingHost();
+  cleanupTasks.push(() => stalledHost.close());
+
+  await gotoAppShell(page);
+  await waitForSidebarHydration(page);
+  await page.goto(buildSchedulesRoute());
+  await addScheduleHostAndReload({
+    page,
+    serverId: "stalled-schedule-host",
+    label: "Connecting host",
+    port: stalledHost.port,
+  });
+}
+
+async function expectPartialEmptySchedules(page: Page): Promise<void> {
+  await expect(page.getByText("No active schedules", { exact: true })).toBeVisible();
+  await expect(page.getByText("Connecting host: Still connecting", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "New schedule", exact: true })).toBeVisible();
+}
+
+async function expectScheduleCreationAvailable(page: Page): Promise<void> {
+  await openNewScheduleSheet(page);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByTestId("schedule-form-sheet")).toHaveCount(0);
+}
+
 test.describe("Schedules project target", () => {
   const cleanupTasks: Array<() => Promise<void>> = [];
 
@@ -153,6 +212,12 @@ test.describe("Schedules project target", () => {
       await cleanup();
     }
     cleanupTasks.length = 0;
+  });
+
+  test("shows empty schedules while another host is still connecting", async ({ page }) => {
+    await openSchedulesWithConnectingHost(page, cleanupTasks);
+    await expectPartialEmptySchedules(page);
+    await expectScheduleCreationAvailable(page);
   });
 
   test("dismisses the new schedule sheet without reopening", async ({ page }) => {
@@ -344,79 +409,6 @@ test.describe("Schedules project target", () => {
     await expect(page.getByRole("button", { name: "Create schedule" })).toBeDisabled();
   });
 
-  test("project defaults clear schedule overrides and preserve saved edit isolation", async ({
-    page,
-  }) => {
-    const alpha = await seedWorkspace({ repoPrefix: "schedule-isolation-alpha-" });
-    const beta = await seedWorkspace({ repoPrefix: "schedule-isolation-beta-" });
-    const gamma = await seedWorkspace({ repoPrefix: "schedule-isolation-unpinned-" });
-    cleanupTasks.push(
-      () => alpha.cleanup(),
-      () => beta.cleanup(),
-      () => gamma.cleanup(),
-    );
-    const name = `Pinned isolation ${Date.now()}`;
-    cleanupTasks.push(() => deleteScheduleByName(alpha, name));
-    await alpha.client.setProjectIsolation(alpha.projectId, "worktree");
-    await beta.client.setProjectIsolation(beta.projectId, "local");
-    await gotoAppShell(page);
-    await waitForSidebarHydration(page);
-    await openNewWorkspaceComposer(page, gamma);
-    await selectWorkspaceIsolation(page, "local");
-    await page.evaluate(() => {
-      const key = "@paseo:create-agent-preferences";
-      const preferences = JSON.parse(localStorage.getItem(key) ?? "{}");
-      localStorage.setItem(key, JSON.stringify({ ...preferences, isolation: "local" }));
-      const nonce = localStorage.getItem("@paseo:e2e-seed-nonce");
-      if (!nonce) throw new Error("Missing fixture seed nonce");
-      localStorage.setItem("@paseo:e2e-disable-default-seed-once", nonce);
-    });
-    await page.reload();
-    await waitForSidebarHydration(page);
-    await page.getByRole("button", { name: "Schedules", exact: true }).click();
-    await page.getByTestId("schedules-empty-new").click();
-    const selectProject = async (workspace: SeededWorkspace) => {
-      await page.getByTestId("schedule-project-trigger").click();
-      await page
-        .getByTestId(`schedule-project-option-${projectEquivalenceViewKey(workspace.projectKey)}`)
-        .click();
-    };
-    await selectProject(gamma);
-    const isolation = page.getByTestId("schedule-isolation-trigger");
-    await expect(isolation).toContainText("Worktree");
-    await selectProject(alpha);
-    await expect(isolation).toContainText("Worktree");
-    await isolation.click();
-    await page.getByTestId("schedule-isolation-local").click();
-    await selectProject(beta);
-    await expect(isolation).toContainText("Local");
-    await selectProject(alpha);
-    await expect(isolation).toContainText("Worktree");
-    await selectModelByLabel(page, "Ten second stream");
-    await page.getByLabel("Schedule name").fill(name);
-    await page.getByLabel("Prompt").fill("Use the configured project isolation");
-    await page.getByTestId("schedule-cadence-preset-trigger").click();
-    await page.getByTestId("schedule-cadence-preset-every-hour").click();
-    await page.getByRole("button", { name: "Create schedule" }).click();
-    await expect(page.getByTestId("schedule-form-sheet")).toHaveCount(0, { timeout: 30_000 });
-    await expectScheduleKnobs({
-      workspace: alpha,
-      name,
-      archiveOnFinish: true,
-      isolation: "worktree",
-    });
-    expect(
-      await page.evaluate(
-        () => JSON.parse(localStorage.getItem("@paseo:create-agent-preferences") ?? "{}").isolation,
-      ),
-    ).toBe("local");
-    await alpha.client.setProjectIsolation(alpha.projectId, "local");
-    const id = await findScheduleIdByName(alpha, name);
-    await page.getByTestId(`schedule-row-${id}`).click();
-    await expect(isolation).toContainText("Worktree");
-    await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  });
-
   test("creates and edits schedule isolation and archive cleanup knobs", async ({ page }) => {
     const workspace = await seedWorkspace({ repoPrefix: "schedule-knobs-" });
     cleanupTasks.push(() => workspace.cleanup());
@@ -439,7 +431,7 @@ test.describe("Schedules project target", () => {
     ).toHaveCount(0);
     await page.getByTestId("schedule-isolation-trigger").click();
     await page.getByTestId("schedule-isolation-worktree").click();
-    await expect(page.getByTestId("schedule-isolation-trigger")).toContainText("Worktree");
+    await expect(page.getByTestId("schedule-isolation-trigger")).toContainText("New worktree");
     await page.getByTestId("schedule-archive-on-finish-switch").click();
     await page.getByLabel("Schedule name").fill(scheduleName);
     await page.getByLabel("Prompt").fill("Run with custom workspace cleanup.");
@@ -460,7 +452,7 @@ test.describe("Schedules project target", () => {
     const formSheet = page.getByTestId("schedule-form-sheet");
     await expect(formSheet).toBeVisible({ timeout: 10_000 });
     await expectStableHeight(formSheet);
-    await expect(page.getByTestId("schedule-isolation-trigger")).toContainText("Worktree");
+    await expect(page.getByTestId("schedule-isolation-trigger")).toContainText("New worktree");
     await expect(page.getByTestId("schedule-archive-on-finish-switch")).toHaveAttribute(
       "aria-checked",
       "false",

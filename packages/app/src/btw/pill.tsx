@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { Text, View, type PressableStateCallbackType } from "react-native";
 import { useTranslation } from "react-i18next";
-import { Plus } from "lucide-react-native";
+import Plus from "lucide-react-native/icons/plus";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import type { ProviderSubagentDescriptorPayload } from "@getpaseo/protocol/messages";
 import { MenuSeparator } from "@/components/ui/menu";
@@ -12,7 +12,7 @@ import {
   ComposerTrackRow,
   type ComposerTrackPillSegment,
 } from "@/composer/tracks";
-import { composerPillStyles } from "@/composer/pill-styles";
+import { pillStyles as composerPillStyles } from "@/components/ui/pill";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { btwDescriptorThreadId, useBtwThreads } from "./select";

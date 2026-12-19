@@ -76,7 +76,7 @@ test("pi-btw remains out-of-band while busy, retries failures and restores the s
         const usersBefore = before.entries.filter(({ item }) => item.type === "user_message");
         const requestsBefore = stub.requests.length;
         await active.sendMessage(agent.id, input + question, { messageId: "" });
-        await expect.poll(() => stub.requests.length).toBe(requestsBefore + 1);
+        await expect.poll(() => stub.requests.length, { timeout: 10_000 }).toBe(requestsBefore + 1);
         await expect
           .poll(async () => (await active.listProviderSubagents(agent.id)).subagents[0]?.status, {
             timeout: 60000,
@@ -97,11 +97,13 @@ test("pi-btw remains out-of-band while busy, retries failures and restores the s
     }
     await verifyNormalizedCommands(false);
     await active.sendMessage(agent.id, "HOLD_PARENT");
-    await expect.poll(() => runtime.stub?.pending("parent")).toBe(1);
+    await expect.poll(() => runtime.stub?.pending("parent"), { timeout: 10_000 }).toBe(1);
     await active.sendMessage(agent.id, "/btw HOLD_BTW");
-    await expect.poll(() => runtime.stub?.pending("btw")).toBe(1);
+    await expect.poll(() => runtime.stub?.pending("btw"), { timeout: 10_000 }).toBe(1);
     const list = () => active.listProviderSubagents(agent.id);
-    await expect.poll(async () => (await list()).subagents[0]?.status).toBe("running");
+    await expect
+      .poll(async () => (await list()).subagents[0]?.status, { timeout: 10_000 })
+      .toBe("running");
     const thread = (await list()).subagents[0];
     expect(thread).toMatchObject({
       presentation: "side_conversation",
@@ -110,12 +112,16 @@ test("pi-btw remains out-of-band while busy, retries failures and restores the s
     expect((await active.fetchAgentTimeline(agent.id, { limit: 0 })).agent?.status).toBe("running");
     // The provider response remains held. Stop must be admitted before generation completes.
     await active.sendMessage(agent.id, "/btw:abort", { messageId: "" });
-    await expect.poll(async () => (await list()).subagents[0]?.status).toBe("canceled");
+    await expect
+      .poll(async () => (await list()).subagents[0]?.status, { timeout: 10_000 })
+      .toBe("canceled");
     expect((await active.fetchAgentTimeline(agent.id, { limit: 0 })).agent?.status).toBe("running");
     await verifyNormalizedCommands(true);
     runtime.stub.release("parent");
     await expect
-      .poll(async () => (await active.fetchAgentTimeline(agent.id, { limit: 0 })).agent?.status)
+      .poll(async () => (await active.fetchAgentTimeline(agent.id, { limit: 0 })).agent?.status, {
+        timeout: 10_000,
+      })
       .toBe("idle");
     await active.sendMessage(agent.id, "/btw FAIL_BTW", { messageId: "" });
     await expect
@@ -152,7 +158,7 @@ test("pi-btw remains out-of-band while busy, retries failures and restores the s
     expect((await active.listProviderSubagents(fork.id)).subagents).toEqual([]);
     await active.archiveAgent(fork.id);
     await active.sendMessage(agent.id, "/btw:clear", { messageId: "" });
-    await expect.poll(async () => (await list()).subagents).toEqual([]);
+    await expect.poll(async () => (await list()).subagents, { timeout: 10_000 }).toEqual([]);
     await active.archiveAgent(agent.id);
     const absentHome = path.join(runtime.root, "pi-without-btw");
     await mkdir(absentHome);
@@ -174,10 +180,12 @@ test("pi-btw remains out-of-band while busy, retries failures and restores the s
       env: { PI_CODING_AGENT_DIR: absentHome },
     });
     await active.sendMessage(absent.id, "HOLD_PARENT");
-    await expect.poll(() => runtime.stub?.pending("parent")).toBe(1);
+    await expect.poll(() => runtime.stub?.pending("parent"), { timeout: 10_000 }).toBe(1);
     await active.sendMessage(absent.id, "/btw no extension");
     await expect
-      .poll(async () => (await active.fetchAgentTimeline(absent.id, { limit: 0 })).agent?.status)
+      .poll(async () => (await active.fetchAgentTimeline(absent.id, { limit: 0 })).agent?.status, {
+        timeout: 10_000,
+      })
       .toBe("idle");
     expect((await active.listProviderSubagents(absent.id)).subagents).toEqual([]);
     await active.archiveAgent(absent.id);

@@ -19,6 +19,12 @@ import {
 import type { ComposerControlPresentation } from "@/composer/agent-controls/layout";
 import { getAgentControlHintKey, getFeatureHighlightColor } from "@/composer/agent-controls/utils";
 
+import { useActionHandler } from "@/actions";
+import { useShortcutKeys } from "@/keyboard";
+import { useComposerInput } from "@/composer/session";
+import { useComposerKeyboardScope } from "@/composer/keyboard-scope";
+import { resolveNextChoiceId } from "./mode";
+
 const SEARCH_THRESHOLD = 6;
 
 function getFeatureHighlight(
@@ -75,6 +81,36 @@ interface ThinkingControl {
   onSelect: (id: string) => void;
   /** The select's displayed label, falling back like the compact model sheet. */
   displayLabel: string;
+}
+
+export function useModelPickerShortcut(disabled: boolean) {
+  const { isActiveComposer } = useComposerKeyboardScope();
+  const input = useComposerInput();
+  const action =
+    isActiveComposer && !disabled && input
+      ? {
+          id: "paseo/message-input.model-toggle",
+          canOpen: input.isFocused,
+        }
+      : undefined;
+  const keys = useShortcutKeys(action ? "paseo/message-input.model-toggle" : null);
+  return { action, keys };
+}
+
+export function useEffortCycleShortcut(thinking: ThinkingControl | null, disabled: boolean) {
+  const { isActiveComposer } = useComposerKeyboardScope();
+  const input = useComposerInput();
+  const nextEffortId = resolveNextChoiceId(thinking?.options ?? [], thinking?.selectedId);
+  const canCycleEffort = isActiveComposer && !disabled && nextEffortId !== null && input !== null;
+  useActionHandler(
+    "paseo/message-input.effort-cycle",
+    () => {
+      if (!thinking || nextEffortId === null) return { handled: false };
+      thinking.onSelect(nextEffortId);
+    },
+    { enabled: () => canCycleEffort && (input?.isFocused() ?? false) },
+  );
+  return useShortcutKeys(canCycleEffort ? "paseo/message-input.effort-cycle" : null);
 }
 
 /** The thinking select and the option controls, as the data `ComposerControl` draws. */

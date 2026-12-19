@@ -123,12 +123,25 @@ it("keeps text around nested plugin blocks in separate occurrences", () => {
   expect(findRenderedMatches(row, "beta").map((range) => range.toString())).toEqual(["beta"]);
 });
 
-it("finds visible MathML and surrounding prose without matching hidden TeX annotations", () => {
+it("ignores KaTeX MathML and annotations while keeping block math as a boundary", () => {
   const row = content(
-    '<p>Before <span role="math" aria-label="\\sqrt{x}"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msqrt><mi>x</mi></msqrt><annotation encoding="application/x-tex">\\sqrt{x}</annotation></semantics></math></span> after.</p>',
+    [
+      "<p>Before ",
+      '<span role="math" aria-label="alpha" data-display="inline" data-math-source="$alpha$">',
+      '<span class="katex">',
+      '<span class="katex-mathml"><math><semantics><mrow><mi>alpha</mi></mrow><annotation encoding="application/x-tex">alpha</annotation><annotation-xml encoding="MathML-Content"><ci>alpha</ci></annotation-xml></semantics></math></span>',
+      '<span class="katex-html" aria-hidden="true"><span>alpha</span></span>',
+      "</span>",
+      "</span>",
+      " after</p>",
+      '<span role="math" aria-label="x^2" data-display="block" data-math-source="$$\nx^2\n$$">block fallback</span>',
+      "<p>next</p>",
+    ].join(""),
   );
-  expect(findRenderedMatches(row, "sqrt")).toEqual([]);
-  expect(findRenderedMatches(row, "x").map((range) => range.toString())).toEqual(["x"]);
+
+  expect(findRenderedMatches(row, "alpha")).toEqual([]);
   expect(findRenderedMatches(row, "Before").map((range) => range.toString())).toEqual(["Before"]);
   expect(findRenderedMatches(row, "after").map((range) => range.toString())).toEqual(["after"]);
+  expect(findRenderedMatches(row, "fallbacknext")).toEqual([]);
+  expect(findRenderedMatches(row, "after fallbacknext")).toEqual([]);
 });

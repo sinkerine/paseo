@@ -70,7 +70,7 @@ test("assistant plugin keeps native turn actions across completion and recovery"
     const result = await client.createWorkspace({ source: { kind: "directory", path: root } });
     if (!result.workspace) throw new Error(result.error ?? "Missing workspace");
     const workspace = result.workspace;
-    projectId = workspace.projectId;
+    projectId = workspace.projectId ?? undefined;
     const source = await client.createAgent({
       provider: "pi",
       cwd: root,
@@ -186,7 +186,7 @@ test("native Pi tool-only completion retains its Split boundary", async ({
   try {
     const workspace = await client.createWorkspace({ source: { kind: "directory", path: root } });
     if (!workspace.workspace) throw new Error(workspace.error ?? "Missing workspace");
-    projectId = workspace.workspace.projectId;
+    projectId = workspace.workspace.projectId ?? undefined;
     const agent = await client.createAgent({
       provider: "pi",
       cwd: root,
@@ -257,7 +257,7 @@ test("native Pi menus render pending and persistent failure states and open inde
   try {
     const workspace = await client.createWorkspace({ source: { kind: "directory", path: root } });
     if (!workspace.workspace) throw new Error(workspace.error ?? "Missing workspace");
-    projectId = workspace.workspace.projectId;
+    projectId = workspace.workspace.projectId ?? undefined;
     const source = await client.createAgent({
       provider: "pi",
       cwd: root,

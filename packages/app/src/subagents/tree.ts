@@ -41,8 +41,9 @@ function providerChildren(
   sortedProviders.sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime());
   const parents = new Map<string, string | null>();
   for (const row of sortedProviders) {
-    const hasParent = row.parentSubagentId !== null && providers.has(row.parentSubagentId);
-    parents.set(row.id, hasParent ? row.parentSubagentId : null);
+    const parentId = row.parentSubagentId ?? null;
+    const hasParent = parentId !== null && providers.has(parentId);
+    parents.set(row.id, hasParent ? parentId : null);
   }
   breakParentCycles(parents);
 

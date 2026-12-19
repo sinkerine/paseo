@@ -1,6 +1,6 @@
 import type { ComponentType, ReactElement, ReactNode, RefObject } from "react";
 import type { StyleProp, ViewStyle } from "react-native";
-import type { StreamItem } from "@/types/stream";
+import { getAssistantReply, type StreamItem } from "@/types/stream";
 import type { ReadingRowReplacements } from "./reading-anchor";
 import { continuesResponse } from "./turn-membership";
 import type { StreamHistoryBoundary, StreamRenderSegments } from "./model";
@@ -56,12 +56,11 @@ export type DisclosureTriggerEdge = "top" | "bottom";
 export interface StreamViewportHandle {
   /** Give keyboard navigation back to the scrolling surface on web. */
   focus?: () => void;
-  /** Request one bounded end landing; later output preserves the reading position. */
   scrollToBottom: (reason?: BottomAnchorLocalRequest["reason"]) => void;
   prepareForViewportChange: () => void;
   /**
    * Run a disclosure's state change so the row that owns its trigger keeps the edge the trigger
-   * sits on in place. The viewport remains resting after the hold, including at the end.
+   * sits on in place. Following output stops; it resumes if the change leaves the list at its end.
    */
   holdRow: (rowId: string, apply: () => void, triggerEdge: DisclosureTriggerEdge) => void;
   scrollToMessage?: (messageId: string, occurrence?: ScrollToMessageOccurrence) => void;
@@ -90,11 +89,14 @@ export interface StreamRenderInput {
   boundary: StreamHistoryBoundary;
   renderers: StreamSegmentRenderers;
   listEmptyComponent: ReactNode;
+  pluginFooters?: ReactNode;
   viewportRef: RefObject<StreamViewportHandle | null>;
   routeBottomAnchorRequest: BottomAnchorRouteRequest | null;
   isAuthoritativeHistoryReady: boolean;
   isInitialHistoryLoading?: boolean;
   revealInitialHistory?: boolean;
+  /** When supplied, the host pane owns the full-pane initial-fill loading overlay. */
+  onInitialHistoryVisibilityChange?: (visible: boolean) => void;
   onNearBottomChange: (value: boolean) => void;
   onUserScrollIntent?: () => void;
   // The history row under the top of the viewport, for surfaces that mark where the reader
@@ -109,7 +111,8 @@ export interface StreamRenderInput {
   baseListContentContainerStyle: StyleProp<ViewStyle>;
   forwardListContentContainerStyle: StyleProp<ViewStyle>;
   // The chat column's max width. The web viewport estimates unmeasured row heights with it.
-  contentMaxWidth: number;
+  contentMaxWidth: number | undefined;
+  outlineInset?: number;
 }
 
 export interface ResolveStreamRenderStrategyInput {
@@ -186,6 +189,7 @@ export function createStreamStrategy(config: StreamStrategyConfig): StreamStrate
     },
     collectAssistantResponseContent: (items, startIndex) => {
       const messages: string[] = [];
+      const seenReplies = new Set<StreamItem>();
       let laterItem: StreamItem | null = null;
       for (
         let index = startIndex;
@@ -196,10 +200,11 @@ export function createStreamStrategy(config: StreamStrategyConfig): StreamStrate
         if (!currentItem || (laterItem && !continuesResponse(currentItem, laterItem))) {
           break;
         }
-        if (currentItem.kind === "assistant_message") {
-          messages.push(currentItem.text);
-        } else if (currentItem.kind === "plugin" && currentItem.sourceAssistant) {
-          messages.push(currentItem.sourceAssistant.text);
+        // A transformer can split one reply into several cards; copy the reply once.
+        const reply = getAssistantReply(currentItem);
+        if (reply && !seenReplies.has(reply)) {
+          seenReplies.add(reply);
+          messages.push(reply.text);
         }
         laterItem = currentItem;
       }

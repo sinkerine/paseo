@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ProjectDescriptor } from "@/stores/session-store";
 import {
   selectProjectViewPlacements,
-  selectWorkspaceStructureProjects,
+  selectWorkspaceStructure,
   type SessionsSnapshot,
 } from "@/stores/session-store-hooks/selectors";
 import { buildSidebarWorkspacePlacementModel } from "@/hooks/sidebar-workspaces-view-model";
@@ -162,8 +162,11 @@ describe("selectHostNotificationScope", () => {
     ]);
     const serverIds = ["a", "b"];
     const placements = selectProjectViewPlacements(sessions, serverIds);
+    const structure = selectWorkspaceStructure(sessions, serverIds);
     const sidebar = buildSidebarWorkspacePlacementModel({
-      projects: selectWorkspaceStructureProjects(sessions, serverIds),
+      projects: structure.projects,
+      unownedWorkspaceKeys: structure.unownedWorkspaceKeys,
+      serverIds,
     });
     expect(placements.map((entry) => entry.viewKey)).toEqual(
       sidebar.projects.map((entry) => entry.viewKey),

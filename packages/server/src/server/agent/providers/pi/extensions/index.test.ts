@@ -7,6 +7,7 @@ import { PiHistoryMapper } from "../history-mapper.js";
 import { parseToolArgs, parseToolResult } from "../tool-call-mapper.js";
 import type { PiExtension, PiExtensionCustomMapping } from "./contract.js";
 import { PiChildSessionFollower } from "./child-session.js";
+import { PiPermissionResponseError } from "../extension-ui-answer.js";
 import { PiExtensionHost } from "./host.js";
 import {
   ProviderSubagentStore,
@@ -179,6 +180,25 @@ describe("Pi extension host", () => {
     expect(
       host.mapCustomMessage({ role: "custom", customType: "other", content: "hello" }),
     ).toBeUndefined();
+  });
+
+  test("rethrows PiPermissionResponseError from respondToPermission without swallowing it", () => {
+    const host = createPiExtensionHost(undefined, [
+      {
+        id: "rejecting-permission-adapter",
+        createSession: () => ({
+          respondToPermission: () => {
+            throw new PiPermissionResponseError("must pick an offered option");
+          },
+        }),
+      },
+    ]);
+    expect(() =>
+      host.respondToPermission(
+        { id: "ui-1", provider: "pi", kind: "question", title: "Pick", input: { questions: [] } },
+        { behavior: "allow" },
+      ),
+    ).toThrow(PiPermissionResponseError);
   });
 
   test("rejected child hydration emits no events", async () => {

@@ -1,5 +1,4 @@
 import type { AgentTimelineItem, ToolCallTimelineItem } from "@getpaseo/protocol/agent-types";
-import { isTimelineTurnTrigger } from "@getpaseo/protocol/timeline-turn";
 import type { AgentToolCallData, PluginTimelineStreamItem, StreamItem } from "@/types/stream";
 import { cloneAndFreeze } from "../freeze";
 import type { TimelineItemTransform } from "./model";
@@ -12,12 +11,13 @@ const projectionCache = new WeakMap<
 >();
 
 function sourceToolCallTimelineItem(data: AgentToolCallData): ToolCallTimelineItem {
-  const { callId, name, status, error, detail, metadata, agentMessage } = data;
+  const { callId, name, mcp, status, error, detail, metadata, agentMessage } = data;
   const base = {
     type: "tool_call" as const,
     callId,
     name,
     detail,
+    ...(mcp ? { mcp } : {}),
     ...(metadata ? { metadata } : {}),
     ...(agentMessage ? { agentMessage } : {}),
   };
@@ -66,6 +66,7 @@ function sourceTimelineItem(item: StreamItem): AgentTimelineItem | null {
         ...(item.preTokens !== undefined ? { preTokens: item.preTokens } : {}),
       };
     case "plugin":
+    case "provider_switch":
     case "turn_summary":
       return null;
   }
@@ -92,13 +93,13 @@ function transformSourceItem(
     sourceId: item.id,
   });
   if (transformed === undefined) return [item];
-  return transformed.map((pluginItem, index) => {
+  return transformed.map((pluginItem) => {
     const projected: PluginTimelineStreamItem = {
       kind: "plugin",
-      id: `${pluginItem.pluginId}/${pluginItem.id}`,
-      sourceId: item.id,
-      sourceKind: item.kind,
-      sourceStartsTurn: index === 0 && isTimelineTurnTrigger(source),
+      // Output IDs are local to a source item. Encode each part so separators in
+      // source or output IDs cannot alias another replacement.
+      id: JSON.stringify([pluginItem.pluginId, item.id, pluginItem.id]),
+      source: item,
       timestamp: item.timestamp,
       pluginId: pluginItem.pluginId,
       pluginItemId: pluginItem.id,
@@ -106,9 +107,6 @@ function transformSourceItem(
       version: pluginItem.version,
       data: pluginItem.data,
     };
-    if (item.kind === "assistant_message" && index === transformed.length - 1) {
-      projected.sourceAssistant = item;
-    }
     if (item.timelineCursor) projected.timelineCursor = item.timelineCursor;
     if (item.turnId) projected.turnId = item.turnId;
     return projected;

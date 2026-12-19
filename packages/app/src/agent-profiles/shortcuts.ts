@@ -1,5 +1,15 @@
 import type { AgentProfile } from "@getpaseo/protocol/messages";
-import type { ParsedShortcutBinding, ShortcutOverrides } from "@/keyboard/keyboard-shortcuts";
+import type { ShortcutOverrides } from "@/keyboard/shortcut-override-store";
+
+export interface ParsedShortcutBinding {
+  id: string;
+  action: AgentProfileShortcutAction;
+  combo: string;
+  parsedChord: unknown[];
+  repeat: boolean;
+  when?: { commandCenter?: boolean };
+  payload: { type: "agent-profile"; profileKey: string };
+}
 
 // Profile shortcuts are keyed by name; the active surface supplies the host at dispatch.
 export type AgentProfileShortcutAction = "agent-profile.select" | "agent-profile.start";
@@ -13,6 +23,45 @@ export function agentProfileShortcutId(
   profileKey: string,
 ): string {
   return JSON.stringify([action, profileKey]);
+}
+
+function encodeProfileKeyForActionId(profileKey: string): string {
+  const bytes = new TextEncoder().encode(profileKey);
+  let hex = "";
+  for (const byte of bytes) {
+    hex += byte.toString(16).padStart(2, "0");
+  }
+  return hex || "00";
+}
+
+function decodeProfileKeyFromActionId(encoded: string): string | null {
+  if (!encoded || encoded.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(encoded)) return null;
+  const bytes = new Uint8Array(encoded.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = Number.parseInt(encoded.slice(i * 2, i * 2 + 2), 16);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+export function agentProfileActionId(
+  action: AgentProfileShortcutAction,
+  profileKey: string,
+): string {
+  const verb = action === "agent-profile.select" ? "select" : "start";
+  return `agent-profile/${verb}.${encodeProfileKeyForActionId(profileKey)}`;
+}
+
+export function parseAgentProfileActionId(
+  actionId: string,
+): { action: AgentProfileShortcutAction; profileKey: string } | null {
+  const match = /^agent-profile\/(select|start)\.([0-9a-f]+)$/i.exec(actionId);
+  if (!match) return null;
+  const profileKey = decodeProfileKeyFromActionId(match[2]);
+  if (profileKey === null) return null;
+  return {
+    action: match[1] === "select" ? "agent-profile.select" : "agent-profile.start",
+    profileKey,
+  };
 }
 
 function parseProfileShortcutId(id: string): unknown[] | null {

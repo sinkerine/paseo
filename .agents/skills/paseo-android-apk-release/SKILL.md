@@ -25,6 +25,7 @@ An instruction to build or install a new release APK means **build a fresh relea
    ```
 
    Use `npm run build:apk` only when the user explicitly requests a universal 4-ABI APK (requires a separate resource estimate if `android-build` does not cover multi-ABI). Do not overlap the build with an emulator or Metro runtime stack.
+
 4. `scripts/build-apk.mjs` runs `npm run build:app-deps`, `expo prebuild --platform android --no-install`, clears `packages/app/android/app/build/generated/assets`, runs `./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=<abi>`, and writes the staging APK to `artifacts/paseo-dogfood-arm64.apk` (or `artifacts/paseo-dogfood-universal.apk`). Require a zero exit code before signing.
 5. Confirm the original worktree's `HEAD` has not changed during the build; if it has, rebuild for the new `HEAD`.
 

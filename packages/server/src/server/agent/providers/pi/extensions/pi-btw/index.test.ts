@@ -1,5 +1,5 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
+import { createTempDir, removeTempDir } from "../../../../../../test-utils/temp-dir.js";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { PiExtensionHost } from "../host.js";
@@ -350,7 +350,7 @@ test("multi-thread replay, per-thread closed removal, and --thread command attri
 });
 
 test("closing a runtime during a history replay prevents later history publication", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "paseo-btw-close-history-"));
+  const dir = await createTempDir("paseo-btw-close-history-", { cleanup: "manual" });
   const file = join(dir, "btw/sessions/parent/thread/messages.jsonl");
   const host = new PiExtensionHost([piBtw]);
   try {
@@ -368,6 +368,6 @@ test("closing a runtime during a history replay prevents later history publicati
     expect(await history.next()).toEqual({ done: true, value: undefined });
   } finally {
     host.close();
-    await rm(dir, { recursive: true, force: true });
+    await removeTempDir(dir);
   }
 });

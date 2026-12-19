@@ -2,11 +2,7 @@ import { expectStableHeight } from "../support/helpers/settled";
 import { seedWorkspace } from "../support/helpers/seed-client";
 import { projectEquivalenceViewKey } from "../support/helpers/project-view-key";
 import { switchWorkspaceViaSidebar } from "../support/helpers/workspace-ui";
-import {
-  openAddProjectFlow,
-  chooseAddProjectMethod,
-  addProjectFlowInput,
-} from "../support/helpers/add-project-flow";
+import { openAddProjectFlow, addProjectFlowInput } from "../support/helpers/add-project-flow";
 import { expect, test } from "../support/fixtures";
 import { gotoAppShell } from "../support/helpers/app";
 import {
@@ -243,7 +239,6 @@ for (const viewport of [
         )
         .toEqual([chatWorkspace.workspaceDirectory]);
       await openAddProjectFlow(page);
-      await chooseAddProjectMethod(page, "directory-search");
       await addProjectFlowInput(page).fill(alpha.repoPath);
       await expect(
         page

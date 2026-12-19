@@ -2,17 +2,8 @@ import { writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { PiRpcAgentClient } from "./agent.js";
 import { createHash } from "node:crypto";
-import {
-  mkdtemp,
-  readFile,
-  writeFile,
-  appendFile,
-  rename,
-  stat,
-  readdir,
-  rm,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile, appendFile, rename, stat, readdir, rm } from "node:fs/promises";
+import { createTempDir, removeTempDir } from "../../../../test-utils/temp-dir.js";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -26,11 +17,11 @@ const logger = createTestLogger();
 const roots: string[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+  await Promise.all(roots.splice(0).map((root) => removeTempDir(root)));
 });
 
 async function setup(fixtureName = "continuation-session.jsonl") {
-  const root = await mkdtemp(join(tmpdir(), "paseo-native-fork-"));
+  const root = await createTempDir("paseo-native-fork-", { cleanup: "manual" });
   roots.push(root);
   const sourceFile = join(root, "source.jsonl");
   const fixture = fileURLToPath(new URL(`./fixtures/session-fork/${fixtureName}`, import.meta.url));

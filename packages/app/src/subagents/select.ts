@@ -18,7 +18,10 @@ export interface PaseoSubagentRow {
   description: null;
   subtitle: null;
   status: Agent["status"];
+  /** Absent from older daemons. Lets a row find the workspace the agent runs in. */
+  workspaceId?: Agent["workspaceId"];
   backgroundWork?: Agent["backgroundWork"];
+  waitingOn?: Agent["waitingOn"];
   turn: Agent["turn"];
   requiresAttention: Agent["requiresAttention"];
   createdAt: Agent["createdAt"];
@@ -29,7 +32,7 @@ export interface ProviderSubagentRow {
   presentation?: string | null;
   id: string;
   parentAgentId: string;
-  parentSubagentId: string | null;
+  parentSubagentId?: string | null;
   provider: ProviderSubagentDescriptorPayload["provider"];
   // `title` is the subagent type ("Explore", "general-purpose") and repeats across a fan-out;
   // `description` is the task it was given. Both are carried so presentation can choose which
@@ -68,7 +71,9 @@ function toSubagentRow(agent: Agent): SubagentRow {
     description: null,
     subtitle: null,
     status: agent.status,
+    workspaceId: agent.workspaceId,
     backgroundWork: agent.backgroundWork,
+    waitingOn: agent.waitingOn,
     turn: agent.turn,
     requiresAttention: agent.requiresAttention,
     createdAt: agent.createdAt,
@@ -151,10 +156,13 @@ export function selectProviderSubagentsForParent(
   for (const [key, subagent] of state.descriptors) {
     if (
       !key.startsWith(prefix) ||
+      subagent.archivedAt != null ||
+      state.pendingArchivedIds.has(key) ||
       state.hiddenFromTrack.has(key) ||
       subagent.presentation === "side_conversation"
-    )
+    ) {
       continue;
+    }
     if (
       nestingSupported &&
       (subagent.parentSubagentId ?? null) !== (params.providerParentSubagentId ?? null)
