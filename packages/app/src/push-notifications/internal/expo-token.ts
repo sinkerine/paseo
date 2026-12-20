@@ -4,6 +4,10 @@ import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 import { z } from "zod";
 import { readValidatedString } from "@/storage/validated-storage";
+import {
+  getUnifiedPushDistributors,
+  registerUnifiedPush,
+} from "../../../modules/paseo-unified-push";
 
 const STORAGE_PREFIX = "@paseo:expo-push-token:";
 const ExpoPushTokenSchema = z.string().trim().min(1);
@@ -35,6 +39,12 @@ export async function removeCachedExpoPushToken(serverId: string): Promise<void>
   await AsyncStorage.removeItem(storageKey(serverId));
 }
 
+export async function cacheExpoPushToken(serverId: string, token: string): Promise<void> {
+  const trimmed = token.trim();
+  if (!trimmed) return;
+  await AsyncStorage.setItem(storageKey(serverId), trimmed);
+}
+
 export async function resolveExpoPushToken(serverId: string): Promise<string | null> {
   const key = storageKey(serverId);
   const cached = await readValidatedString(AsyncStorage, key, ExpoPushTokenSchema);
@@ -46,8 +56,17 @@ export async function resolveExpoPushToken(serverId: string): Promise<string | n
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync("default", {
       name: "default",
-      importance: Notifications.AndroidImportance.DEFAULT,
+      importance: Notifications.AndroidImportance.HIGH,
     });
+
+    if (getUnifiedPushDistributors().length > 0) {
+      const endpoint = await registerUnifiedPush();
+      if (endpoint) {
+        await AsyncStorage.setItem(key, endpoint);
+        return endpoint;
+      }
+      return cached;
+    }
   }
 
   const projectId = getExpoProjectId();

@@ -294,4 +294,51 @@ describe("startSubscription push notification preferences sync", () => {
 
     stop();
   });
+
+  it("registers and updates when UnifiedPush emits an endpoint asynchronously", async () => {
+    const fake = createFakePushClient({
+      isConnected: true,
+      pushNotificationPreferences: true,
+    });
+    const { queryClient, settingsDeps } = makeSettingsEnv();
+    const tokenListeners: Array<(token: string) => void> = [];
+    let unsubscribed = false;
+
+    const stop = startSubscription({
+      client: fake.client,
+      serverId: "srv-test",
+      queryClient,
+      settingsDeps,
+      resolveToken: async () => null,
+      subscribeTokenChanges: (onToken) => {
+        tokenListeners.push(onToken);
+        return () => {
+          unsubscribed = true;
+        };
+      },
+    });
+
+    await flushMicrotasks();
+    expect(fake.registrations).toEqual([]);
+
+    for (const listener of tokenListeners) {
+      listener("https://ntfy.example.com/upInitial?up=1");
+    }
+    expect(fake.registrations).toEqual([
+      {
+        token: "https://ntfy.example.com/upInitial?up=1",
+        preferencesProvided: true,
+        preferences: DEFAULT_NOTIFICATION_PREFERENCES,
+      },
+    ]);
+
+    for (const listener of tokenListeners) {
+      listener("https://ntfy.example.com/upRotated?up=1");
+    }
+    expect(fake.registrations).toHaveLength(2);
+    expect(fake.registrations[1]?.token).toBe("https://ntfy.example.com/upRotated?up=1");
+
+    stop();
+    expect(unsubscribed).toBe(true);
+  });
 });

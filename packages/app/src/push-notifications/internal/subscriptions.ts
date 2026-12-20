@@ -19,6 +19,31 @@ async function defaultResolveToken(serverId: string): Promise<string | null> {
   return resolveExpoPushToken(serverId);
 }
 
+function defaultSubscribeTokenChanges(
+  serverId: string,
+  onToken: (token: string) => void,
+): () => void {
+  let cancelled = false;
+  let unsubscribeNative: (() => void) | null = null;
+  void import("../../../modules/paseo-unified-push")
+    .then(({ subscribeUnifiedPushEndpoint }) => {
+      if (cancelled) return undefined;
+      unsubscribeNative = subscribeUnifiedPushEndpoint((endpoint) => {
+        void import("./expo-token")
+          .then(({ cacheExpoPushToken }) => cacheExpoPushToken(serverId, endpoint))
+          .catch(() => undefined);
+        onToken(endpoint);
+      });
+      return undefined;
+    })
+    .catch(() => undefined);
+  return () => {
+    cancelled = true;
+    unsubscribeNative?.();
+    unsubscribeNative = null;
+  };
+}
+
 async function loadInitialAppSettings(settingsDeps?: SettingsDeps): Promise<AppSettings> {
   if (settingsDeps) {
     return loadAppSettingsFromStoragePure(settingsDeps);
@@ -94,6 +119,18 @@ export function startSubscription(input: StartPushNotificationsInput): () => voi
     })
     .catch((error) => console.warn("[PushNotifications] Failed to register push token", error));
 
+  const unsubscribeTokenChanges = (
+    input.subscribeTokenChanges ??
+    ((onToken: (nextToken: string) => void) =>
+      defaultSubscribeTokenChanges(input.serverId, onToken))
+  )((nextToken) => {
+    if (stopped) return;
+    const trimmed = nextToken.trim();
+    if (!trimmed) return;
+    token = trimmed;
+    register();
+  });
+
   const unsubscribeConnection = input.client.subscribeConnectionStatus((state) => {
     if (state.status === "connected") {
       lastRegisteredSignature = null;
@@ -125,6 +162,7 @@ export function startSubscription(input: StartPushNotificationsInput): () => voi
 
   return () => {
     stopped = true;
+    unsubscribeTokenChanges();
     unsubscribeConnection();
     unsubscribeStatus();
     unsubscribeQueryCache();

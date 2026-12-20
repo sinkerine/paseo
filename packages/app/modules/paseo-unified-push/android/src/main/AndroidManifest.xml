@@ -1,0 +1,27 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+  <queries>
+    <intent>
+      <action android:name="org.unifiedpush.android.distributor.REGISTER" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.VIEW" />
+      <data android:scheme="unifiedpush" android:host="link" />
+    </intent>
+  </queries>
+
+  <application>
+    <receiver
+      android:name="sh.paseo.unifiedpush.UnifiedPushReceiver"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="org.unifiedpush.android.connector.NEW_ENDPOINT" />
+        <action android:name="org.unifiedpush.android.connector.MESSAGE" />
+        <action android:name="org.unifiedpush.android.connector.UNREGISTERED" />
+        <action android:name="org.unifiedpush.android.connector.REGISTRATION_FAILED" />
+        <action android:name="org.unifiedpush.android.connector.TEMP_UNAVAILABLE" />
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>

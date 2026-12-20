@@ -20,6 +20,7 @@ export interface StartPushNotificationsInput {
   queryClient?: QueryClient;
   settingsDeps?: SettingsDeps;
   resolveToken?: (serverId: string) => Promise<string | null>;
+  subscribeTokenChanges?: (onToken: (token: string) => void) => () => void;
 }
 
 export interface RevokePushNotificationsInput {
