@@ -4,11 +4,6 @@ import android.content.Context
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 
-internal data class UnifiedPushTap(
-  val id: String,
-  val dataJson: String,
-)
-
 internal object UnifiedPushState {
   private const val PREFS_NAME = "paseo_unified_push"
   private const val KEY_CONNECTION_TOKEN = "connection_token"
@@ -18,10 +13,7 @@ internal object UnifiedPushState {
   private val registrationWaiters = CopyOnWriteArrayList<(String?) -> Unit>()
   private val endpointListeners = CopyOnWriteArrayList<(String) -> Unit>()
   private val unregisteredListeners = CopyOnWriteArrayList<() -> Unit>()
-  private val tapListeners = CopyOnWriteArrayList<(UnifiedPushTap) -> Unit>()
-
-  @Volatile
-  var pendingTap: UnifiedPushTap? = null
+  val taps = UnifiedPushTaps()
 
   private fun prefs(context: Context) =
     context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -102,17 +94,6 @@ internal object UnifiedPushState {
   fun notifyUnregistered() {
     for (listener in unregisteredListeners) {
       listener()
-    }
-  }
-
-  fun addTapListener(listener: (UnifiedPushTap) -> Unit): () -> Unit {
-    tapListeners.add(listener)
-    return { tapListeners.remove(listener) }
-  }
-
-  fun notifyTap(tap: UnifiedPushTap) {
-    for (listener in tapListeners) {
-      listener(tap)
     }
   }
 }

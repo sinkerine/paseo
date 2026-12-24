@@ -15,7 +15,7 @@ interface PaseoUnifiedPushNativeModule {
   register(): Promise<string | null>;
   unregister(): Promise<void>;
   getLastNotificationTap(): UnifiedPushNotificationTapEvent | null;
-  clearLastNotificationTap(): void;
+  clearLastNotificationTap(id: string): void;
   addListener?: (
     eventName: string,
     listener: (payload: Record<string, unknown>) => void,
@@ -90,9 +90,9 @@ export function getLastUnifiedPushNotificationTap(): UnifiedPushNotificationTapE
   return nativeModule.getLastNotificationTap();
 }
 
-export function clearLastUnifiedPushNotificationTap(): void {
+export function clearLastUnifiedPushNotificationTap(id: string): void {
   if (!nativeModule || typeof nativeModule.clearLastNotificationTap !== "function") {
     return;
   }
-  nativeModule.clearLastNotificationTap();
+  nativeModule.clearLastNotificationTap(id);
 }

@@ -1,5 +1,27 @@
 package sh.paseo.unifiedpush
 
+internal data class UnifiedPushTap(
+  val id: String,
+  val dataJson: String,
+)
+
+internal class UnifiedPushTaps {
+  @Volatile
+  var pending: UnifiedPushTap? = null
+    private set
+
+  @Synchronized
+  fun capture(id: String?, dataJson: String?): UnifiedPushTap? {
+    val tapId = id?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return UnifiedPushTap(tapId, dataJson ?: "{}").also { pending = it }
+  }
+
+  @Synchronized
+  fun acknowledge(id: String) {
+    if (pending?.id == id) pending = null
+  }
+}
+
 internal object UnifiedPushProtocol {
   const val ACTION_REGISTER = "org.unifiedpush.android.distributor.REGISTER"
   const val ACTION_UNREGISTER = "org.unifiedpush.android.distributor.UNREGISTER"

@@ -6,6 +6,21 @@ import org.junit.Test
 
 class UnifiedPushProtocolTest {
   @Test
+  fun retainsTapAcrossListenerGapUntilAcknowledgedAndAcceptsNextLaunch() {
+    val taps = UnifiedPushTaps()
+    val data = """{"serverId":"host","agentId":"agent"}"""
+    taps.capture("one", data)
+    assertNull(taps.capture(null, null))
+    assertEquals(UnifiedPushTap("one", data), taps.pending)
+    taps.acknowledge("one")
+    assertNull(taps.pending)
+    val next = """{"serverId":"host","agentId":"second"}"""
+    assertEquals(UnifiedPushTap("two", next), taps.capture("two", next))
+    taps.acknowledge("one")
+    assertEquals(next, taps.pending?.dataJson)
+  }
+
+  @Test
   fun selectPreferredDistributorPrefersSavedWhenInstalled() {
     val selected = UnifiedPushProtocol.selectPreferredDistributor(
       installed = listOf("io.heckel.ntfy", "org.example.push"),
