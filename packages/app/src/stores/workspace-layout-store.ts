@@ -259,7 +259,7 @@ export interface WorkspaceLayoutStore {
    * (archiving agents, killing terminals) first. No-ops on the last visible pane.
    */
   closePane: (workspaceKey: string, paneId: string) => void;
-  focusWorkspace: (workspaceKey: string) => void;
+  focusWorkspace: (workspaceKey: string, options?: { preferAgentTab?: boolean }) => void;
   focusPane: (workspaceKey: string, paneId: string) => void;
   unfocusPane: (workspaceKey: string) => string | null;
   restorePaneFocus: (workspaceKey: string, token: string) => void;
@@ -2491,15 +2491,35 @@ export function createWorkspaceLayoutStore(
             };
           });
         },
-        focusWorkspace: (workspaceKey) => {
+        focusWorkspace: (workspaceKey, options) => {
           const intent = ++workspaceFocusIntent;
           const state = get();
           const focus = () => {
             const current = get();
+            const layout = current.layoutByWorkspace[workspaceKey];
             const paneId =
-              current.layoutByWorkspace[workspaceKey]?.focusedPaneId ??
+              layout?.focusedPaneId ??
               current.focusRestorationByWorkspace[workspaceKey]?.restorePaneId;
-            if (paneId) current.focusPane(workspaceKey, paneId);
+            if (!paneId) return;
+            if (options?.preferAgentTab && layout) {
+              const pane = findPaneById(layout.root, paneId);
+              if (pane) {
+                const tabs = collectAllTabs({ kind: "pane", pane });
+                const selected = tabs.find((tab) => tab.tabId === pane.focusedTabId);
+                if (selected?.target.kind === "draft" || selected?.target.kind === "new_tab") {
+                  const recent = current.paneTabFocusHistoryByWorkspace[workspaceKey]?.[paneId];
+                  const agentTabId =
+                    recent?.find((id) =>
+                      tabs.some((tab) => tab.tabId === id && tab.target.kind === "agent"),
+                    ) ?? tabs.find((tab) => tab.target.kind === "agent")?.tabId;
+                  if (agentTabId) {
+                    current.focusTab(workspaceKey, agentTabId);
+                    return;
+                  }
+                }
+              }
+            }
+            current.focusPane(workspaceKey, paneId);
           };
           if (
             state.activeWorkspaceKey === workspaceKey &&

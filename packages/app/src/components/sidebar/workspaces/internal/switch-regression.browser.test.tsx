@@ -499,6 +499,7 @@ describe("6-cell unified sidebar row and workspace switch regression", () => {
           getFocusedWorkspace: () => focused,
           getSettledPanel: () => settled,
           dismissKeyboard: () => events.push("dismiss-kb"),
+          focusCurrentWorkspace: () => {},
           closeWorkspaceSidebar: () => {
             revision += 1;
             events.push(`close:r${revision}`);

@@ -71,7 +71,9 @@ branch on its current route.
 Pass only `serverId` and `workspaceId` to restore the workspace’s selected tab.
 When the action names a specific tab, pass it as `target`; that explicit choice
 is authoritative. Callers should not choose between separate route and tab
-navigation APIs.
+navigation APIs. On Android, picking a workspace in the sidebar resumes an
+existing agent when the selected tab is New or New agent. The creation tab
+stays open so you can return to it from the tab switcher.
 
 The root stack owns `h/[serverId]`; the host stack owns
 `workspace/[workspaceId]/index`. Repeated global-route hops must `POP_TO` the

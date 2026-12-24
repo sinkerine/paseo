@@ -1199,6 +1199,8 @@ describe("mobile workspace switch", () => {
       getFocusedWorkspace: () => focused,
       getSettledPanel: () => settled,
       dismissKeyboard: () => events.push("dismiss-kb"),
+      focusCurrentWorkspace: ({ serverId, workspaceId }) =>
+        events.push(`focus ${serverId}:${workspaceId}`),
       closeWorkspaceSidebar: () => {
         rev += 1;
         events.push(`close r=${rev}`);
@@ -1213,9 +1215,9 @@ describe("mobile workspace switch", () => {
     command.openWorkspace({ serverId: "", workspaceId: "ws-2" });
     expect(events).toEqual([]);
 
-    // Same workspace -> dismiss keyboard, cancel, close only (no cover/prepare/navigate).
+    // Same workspace -> restore the content tab without preparing a route change.
     command.openWorkspace({ serverId: "host-a", workspaceId: "ws-1" });
-    expect(events).toEqual(["dismiss-kb", "close r=2"]);
+    expect(events).toEqual(["dismiss-kb", "focus host-a:ws-1", "close r=2"]);
     expect(controller.getSnapshot()).toBeNull();
     events.length = 0;
 
