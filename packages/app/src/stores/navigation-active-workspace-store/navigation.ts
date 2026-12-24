@@ -24,7 +24,7 @@ export interface NavigateToWorkspaceInput {
   serverId: string;
   workspaceId: string;
   target?: WorkspaceTabTarget;
-  surface?: "sidebar";
+  surface?: "sidebar" | "android-sidebar";
   pin?: boolean;
   placement?: WorkspaceTabPlacement;
   asTab?: boolean;
@@ -37,7 +37,7 @@ export interface NavigateToWorkspaceDeps extends PrepareWorkspaceTabDeps {
   rememberLastWorkspace: (selection: ActiveWorkspaceSelection) => void;
   navigateToRoute: (route: string) => void;
   revealTab: (workspaceKey: string, tabId: string | null) => void;
-  revealWorkspace: (workspaceKey: string, surface?: "sidebar") => void;
+  revealWorkspace: (workspaceKey: string, surface?: NavigateToWorkspaceInput["surface"]) => void;
   clearSettingsSidebarReturn?: () => void;
   beforeNavigate?: () => void;
 }

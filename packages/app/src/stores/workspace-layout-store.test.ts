@@ -5871,6 +5871,57 @@ it("reentering a workspace restores its suspended pane without choosing another 
   expect(store.getState().focusRequest).toEqual({ workspaceKey, tabId });
 });
 
+it.each(["draft", "new_tab"] as const)(
+  "can resume an existing agent from a selected %s without closing the creation tab",
+  async (kind) => {
+    const store = createWorkspaceLayoutStore(workspaceLayoutIds);
+    await store.persist.rehydrate();
+    const workspaceKey = "server:resume-agent";
+    await store.getState().activateWorkspace(workspaceKey);
+    const open = (target: Parameters<ReturnType<typeof store.getState>["openTab"]>[0]["target"]) =>
+      store.getState().openTab({ workspaceKey, target, intent: "new" })!;
+    const older = open({ kind: "agent", agentId: "older" });
+    open({ kind: "agent", agentId: "other" });
+    store.getState().focusTab(workspaceKey, older);
+    const creation = open(kind === "draft" ? { kind, draftId: "unsent" } : { kind });
+    const paneId = store.getState().layoutByWorkspace[workspaceKey]!.focusedPaneId;
+    const focused = () =>
+      findPaneById(store.getState().layoutByWorkspace[workspaceKey]!.root, paneId)?.focusedTabId;
+
+    store.getState().focusWorkspace(workspaceKey);
+    expect(focused()).toBe(creation);
+    store.getState().focusWorkspace(workspaceKey, { preferAgentTab: true });
+    expect(focused()).toBe(older);
+    expect(
+      store
+        .getState()
+        .getWorkspaceTabs(workspaceKey)
+        .map((tab) => tab.tabId),
+    ).toContain(creation);
+
+    store.getState().focusTab(workspaceKey, creation);
+    await store.getState().activateWorkspace("server:another");
+    store.getState().focusWorkspace(workspaceKey, { preferAgentTab: true });
+    await store.getState().activateWorkspace(workspaceKey);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(focused()).toBe(older);
+  },
+);
+
+it("resumes the selected draft if the workspace has no existing agent tab", async () => {
+  const store = createWorkspaceLayoutStore(workspaceLayoutIds);
+  await store.persist.rehydrate();
+  const workspaceKey = "server:draft-only";
+  await store.getState().activateWorkspace(workspaceKey);
+  const draft = store.getState().openTab({
+    workspaceKey,
+    target: { kind: "draft", draftId: "unsent" },
+    intent: "new",
+  });
+  store.getState().focusWorkspace(workspaceKey, { preferAgentTab: true });
+  expect(store.getState().focusRequest).toEqual({ workspaceKey, tabId: draft });
+});
+
 describe("background tab focus ownership", () => {
   const workspaceKey = "server:focus-contract";
   const snapshot = (ids: string[], terminalIds: string[] = []) => ({

@@ -62,7 +62,9 @@ function navigateDeps(): NavigateToWorkspaceDeps {
     revealTab: revealWorkspaceTab,
     clearSettingsSidebarReturn: clearSettingsSidebarVisit,
     revealWorkspace: (workspaceKey, surface) => {
-      useWorkspaceLayoutStore.getState().focusWorkspace(workspaceKey);
+      useWorkspaceLayoutStore
+        .getState()
+        .focusWorkspace(workspaceKey, { preferAgentTab: surface === "android-sidebar" });
       const panels = usePanelStore.getState();
       if (surface === "sidebar") panels.showMobileAgentList();
       else panels.showMobileAgent();

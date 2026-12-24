@@ -9,7 +9,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { BackHandler, Keyboard, StyleSheet as RNStyleSheet, View } from "react-native";
+import { BackHandler, Keyboard, Platform, StyleSheet as RNStyleSheet, View } from "react-native";
 import Animated, {
   useAnimatedProps,
   useAnimatedStyle,
@@ -126,11 +126,16 @@ function createRuntime(
       overrides?.exists ??
       (({ serverId, workspaceId }) =>
         selectWorkspaceExists(useSessionStore.getState(), serverId, workspaceId)),
-    navigate:
-      overrides?.navigate ??
-      (({ serverId, workspaceId }) => navigateToWorkspace({ serverId, workspaceId })),
+    navigate: overrides?.navigate ?? navigateFromWorkspaceSidebar,
   });
   return { controller, maskVisible, indicatorVisible };
+}
+
+function navigateFromWorkspaceSidebar(destination: ActiveWorkspaceSelection) {
+  navigateToWorkspace({
+    ...destination,
+    surface: Platform.OS === "android" ? "android-sidebar" : undefined,
+  });
 }
 
 const SwitchContext = createContext<SwitchControllerRuntime | null>(null);
@@ -237,15 +242,18 @@ export function useWorkspaceSwitchCommand(): WorkspaceSwitchCommand {
       getFocusedWorkspace: getFocusedWorkspaceSelection,
       getSettledPanel: () => stateRef.current.settled.getState(),
       dismissKeyboard: () => Keyboard.dismiss(),
+      focusCurrentWorkspace: (destination) => {
+        if (Platform.OS !== "android") return;
+        const key = buildWorkspaceTabPersistenceKey(destination);
+        if (key) useWorkspaceLayoutStore.getState().focusWorkspace(key, { preferAgentTab: true });
+      },
       closeWorkspaceSidebar: () => {
         usePanelStore.getState().closeWorkspaceSidebar();
         return usePanelStore.getState().mobilePanel.revision;
       },
       workspaceExists: ({ serverId, workspaceId }) =>
         selectWorkspaceExists(useSessionStore.getState(), serverId, workspaceId),
-      navigateToWorkspace: ({ serverId, workspaceId }) => {
-        navigateToWorkspace({ serverId, workspaceId });
-      },
+      navigateToWorkspace: navigateFromWorkspaceSidebar,
     }),
   );
   return command;

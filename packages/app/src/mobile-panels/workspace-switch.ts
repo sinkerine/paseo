@@ -271,6 +271,7 @@ export interface WorkspaceSwitchCommandDeps {
   getFocusedWorkspace(): ActiveWorkspaceSelection | null;
   getSettledPanel(): MobilePanelSelection;
   dismissKeyboard(): void;
+  focusCurrentWorkspace(destination: ActiveWorkspaceSelection): void;
   closeWorkspaceSidebar(): number;
   workspaceExists(destination: ActiveWorkspaceSelection): boolean;
   navigateToWorkspace(destination: ActiveWorkspaceSelection): void;
@@ -296,6 +297,7 @@ export function createWorkspaceSwitchCommand(
           current.workspaceId === destination.workspaceId;
         if (isSameWorkspace || !deps.workspaceExists(destination)) {
           controller.cancel();
+          if (isSameWorkspace) deps.focusCurrentWorkspace(destination);
           deps.closeWorkspaceSidebar();
           return;
         }
