@@ -48,6 +48,11 @@ Keep the router instance at module scope. Android's `singleTask` Activity can
 finish on Back while its JS context remains alive. A React ref is lost when the
 root remounts; process-local handled IDs must survive that remount.
 
+On Android, UnifiedPush can launch a new Activity without a new JS context.
+Check its intent on foreground and when the tap listener attaches. Keep the
+tap pending until JS acknowledges that ID, even if the listener was detached
+when the intent arrived.
+
 Clear `lastNotificationResponse` after dispatch. Reading a launch response does
 not acknowledge it. Without clearing it, a later Activity launch can reopen the
 old agent.

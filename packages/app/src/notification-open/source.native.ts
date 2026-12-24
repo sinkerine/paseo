@@ -61,8 +61,8 @@ export function createNotificationOpenSource(): NotificationOpenSource {
       const response = await Notifications.getLastNotificationResponseAsync();
       return response ? toTap(response) : null;
     },
-    acknowledge() {
-      clearLastUnifiedPushNotificationTap();
+    acknowledge(tap) {
+      clearLastUnifiedPushNotificationTap(tap.id);
       Notifications.clearLastNotificationResponse();
     },
   };

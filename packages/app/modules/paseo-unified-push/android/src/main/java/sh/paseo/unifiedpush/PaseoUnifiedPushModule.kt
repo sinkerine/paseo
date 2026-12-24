@@ -11,7 +11,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 class PaseoUnifiedPushModule : Module() {
   private var removeEndpointListener: (() -> Unit)? = null
   private var removeUnregisteredListener: (() -> Unit)? = null
-  private var removeTapListener: (() -> Unit)? = null
 
   override fun definition() = ModuleDefinition {
     Name("PaseoUnifiedPush")
@@ -25,10 +24,16 @@ class PaseoUnifiedPushModule : Module() {
       removeUnregisteredListener = UnifiedPushState.addUnregisteredListener {
         sendEvent("onUnregistered", emptyMap<String, Any>())
       }
-      removeTapListener = UnifiedPushState.addTapListener { tap ->
-        sendEvent("onNotificationTap", mapOf("id" to tap.id, "dataJson" to tap.dataJson))
-      }
-      captureTapFromIntent(appContext.currentActivity?.intent, emitEvent = false)
+    }
+
+    // The Activity can be recreated without recreating the module or receiving OnNewIntent.
+    OnActivityEntersForeground {
+      captureTapFromIntent(appContext.currentActivity?.intent)?.let(::emitTap)
+    }
+
+    OnStartObserving("onNotificationTap") {
+      val tap = captureTapFromIntent(appContext.currentActivity?.intent) ?: UnifiedPushState.taps.pending
+      tap?.let(::emitTap)
     }
 
     OnDestroy {
@@ -36,12 +41,10 @@ class PaseoUnifiedPushModule : Module() {
       removeEndpointListener = null
       removeUnregisteredListener?.invoke()
       removeUnregisteredListener = null
-      removeTapListener?.invoke()
-      removeTapListener = null
     }
 
     OnNewIntent { intent ->
-      captureTapFromIntent(intent, emitEvent = true)
+      captureTapFromIntent(intent)?.let(::emitTap)
     }
 
     Function("getDistributors") {
@@ -110,28 +113,30 @@ class PaseoUnifiedPushModule : Module() {
     }
 
     Function("getLastNotificationTap") {
-      val tap = UnifiedPushState.pendingTap ?: return@Function null
+      val tap = UnifiedPushState.taps.pending ?: return@Function null
       mapOf("id" to tap.id, "dataJson" to tap.dataJson)
     }
 
-    Function("clearLastNotificationTap") {
-      UnifiedPushState.pendingTap = null
-      appContext.currentActivity?.intent?.let { intent ->
-        intent.removeExtra(UnifiedPushProtocol.EXTRA_TAP_ID)
-        intent.removeExtra(UnifiedPushProtocol.EXTRA_TAP_DATA_JSON)
-      }
+    Function("clearLastNotificationTap") { id: String ->
+      UnifiedPushState.taps.acknowledge(id)
     }
   }
 
-  private fun captureTapFromIntent(intent: Intent?, emitEvent: Boolean) {
-    val tapId = intent?.getStringExtra(UnifiedPushProtocol.EXTRA_TAP_ID)?.trim()
-    if (tapId.isNullOrEmpty()) return
-    val dataJson = intent.getStringExtra(UnifiedPushProtocol.EXTRA_TAP_DATA_JSON) ?: "{}"
-    val tap = UnifiedPushTap(id = tapId, dataJson = dataJson)
-    UnifiedPushState.pendingTap = tap
-    if (emitEvent) {
-      UnifiedPushState.notifyTap(tap)
-    }
+  @Synchronized
+  private fun captureTapFromIntent(intent: Intent?): UnifiedPushTap? {
+    intent ?: return null
+    val tap = UnifiedPushState.taps.capture(
+      intent.getStringExtra(UnifiedPushProtocol.EXTRA_TAP_ID),
+      intent.getStringExtra(UnifiedPushProtocol.EXTRA_TAP_DATA_JSON),
+    ) ?: return null
+    // Transfer ownership to pending until JS acknowledges; resume must not replay the intent.
+    intent.removeExtra(UnifiedPushProtocol.EXTRA_TAP_ID)
+    intent.removeExtra(UnifiedPushProtocol.EXTRA_TAP_DATA_JSON)
+    return tap
+  }
+
+  private fun emitTap(tap: UnifiedPushTap) {
+    sendEvent("onNotificationTap", mapOf("id" to tap.id, "dataJson" to tap.dataJson))
   }
 
   companion object {
