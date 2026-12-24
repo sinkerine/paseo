@@ -56,11 +56,13 @@ export function useSubagentTreeForParent(params: SelectSubagentsParams): Subagen
     const selectionParams = { serverId, parentAgentId, providerParentSubagentId };
     let previousDescriptors: ProviderSubagentStoreSnapshot["descriptors"] | null = null;
     let previousHiddenFromTrack: ProviderSubagentStoreSnapshot["hiddenFromTrack"] | null = null;
+    let previousPending: ProviderSubagentStoreSnapshot["pendingArchivedIds"] | null = null;
     let previousRows: ReturnType<typeof selectProviderSubagentDescendants> = [];
     return (state: ProviderSubagentStoreSnapshot) => {
       // Timeline updates preserve these references but still invoke store selectors.
       const unchanged =
         previousDescriptors === state.descriptors &&
+        previousPending === state.pendingArchivedIds &&
         previousHiddenFromTrack === state.hiddenFromTrack;
       if (unchanged) return previousRows;
       const nextRows = selectProviderSubagentDescendants(
@@ -71,6 +73,7 @@ export function useSubagentTreeForParent(params: SelectSubagentsParams): Subagen
       );
       if (!equal(previousRows, nextRows)) previousRows = nextRows;
       previousDescriptors = state.descriptors;
+      previousPending = state.pendingArchivedIds;
       previousHiddenFromTrack = state.hiddenFromTrack;
       return previousRows;
     };

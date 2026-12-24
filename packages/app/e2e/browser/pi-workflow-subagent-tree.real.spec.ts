@@ -292,6 +292,8 @@ test("scripted Pi workflow tree discloses independently, streams child tools, se
     await page.getByTestId("subagents-track-archive-finished").click();
     await expect(trackRow(page, workflowId)).toHaveCount(0);
     await expect(page.getByTestId("subagents-track-header")).toBeHidden();
+    await page.reload();
+    await expect(page.getByTestId("subagents-track-header")).toBeHidden();
 
     await page.setViewportSize({ width: 494, height: 862 });
     await rm(piWorkflow.gate);

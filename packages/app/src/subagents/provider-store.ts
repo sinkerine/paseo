@@ -109,7 +109,8 @@ export function refreshProviderSubagents(
       .getState()
       .archiveFenceByParent.get(parentPrefix(serverId, parentAgentId)) ?? 0;
   const request = client
-    .listProviderSubagents(parentAgentId)
+    // Without archived ancestors, their children look like orphan roots after reload.
+    .listProviderSubagents(parentAgentId, { includeArchived: true })
     .then((payload) => {
       if (payload.error) throw new Error(payload.error);
       useProviderSubagentStore

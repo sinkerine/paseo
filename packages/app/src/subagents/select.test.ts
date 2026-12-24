@@ -840,6 +840,30 @@ describe("selectProviderSubagentDescendants", () => {
     expect(descendants("hidden")).toEqual([]);
   });
 
+  it("hides finished workflows during bulk archive, restores failures and keeps live paths", () => {
+    add("done");
+    add("group", "done");
+    add("live");
+    add("worker", "live", { status: "running" });
+    const store = useProviderSubagentStore.getState();
+    const ids = () => descendants().map((row) => row.id);
+    store.markPendingArchive(SERVER_ID, "parent-a", ["done", "live"]);
+    expect(ids()).toEqual(["live", "worker"]);
+    store.rollbackPendingArchive(SERVER_ID, "parent-a", ["done"]);
+    expect(ids()).toEqual(["done", "group", "live", "worker"]);
+    store.confirmArchived(
+      SERVER_ID,
+      "parent-a",
+      ["done", "live"].map((subagentId) => ({
+        subagentId,
+        archivedAt: "2026-10-30T10:05:00Z",
+      })),
+    );
+    expect(ids()).toEqual(["live", "worker"]);
+    add("worker", "live");
+    expect(ids()).toEqual([]);
+  });
+
   it("keeps the complete ancestor path visible when an archived branch has a running descendant", () => {
     add("root");
     add("group", "root");

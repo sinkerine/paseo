@@ -224,7 +224,10 @@ export function selectProviderSubagentDescendants(
     if (!belongsToOwner) continue;
     const hidden = ancestors.some(
       (ancestor) =>
-        state.hiddenFromTrack.has(`${prefix}${ancestor.id}`) && !keptVisible.has(ancestor.id),
+        !keptVisible.has(ancestor.id) &&
+        (ancestor.archivedAt != null ||
+          state.pendingArchivedIds.has(`${prefix}${ancestor.id}`) ||
+          state.hiddenFromTrack.has(`${prefix}${ancestor.id}`)),
     );
     if (hidden) continue;
     rows.push({
