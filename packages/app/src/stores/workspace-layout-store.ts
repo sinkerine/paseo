@@ -2953,6 +2953,33 @@ export function selectWorkspaceEntryReady(
   );
 }
 
+interface WorkspaceLayoutActivationInput {
+  workspaceKey: string | null;
+  isFocused: boolean;
+  hasHydrated?: boolean;
+}
+
+export function useActivateWorkspaceLayout({
+  workspaceKey,
+  isFocused,
+  hasHydrated: hasHydratedOverride,
+}: WorkspaceLayoutActivationInput): void {
+  const storeHydrated = useWorkspaceLayoutStoreHydrated();
+  const hasHydrated = hasHydratedOverride ?? storeHydrated;
+  useLayoutEffect(() => {
+    if (!isFocused || !workspaceKey || !hasHydrated) return;
+    void useWorkspaceLayoutStore
+      .getState()
+      .activateWorkspace(workspaceKey)
+      .catch(() => undefined);
+    return () => {
+      if (useWorkspaceLayoutStore.getState().activeWorkspaceKey === workspaceKey) {
+        void useWorkspaceLayoutStore.getState().activateWorkspace(null);
+      }
+    };
+  }, [hasHydrated, isFocused, workspaceKey]);
+}
+
 interface PendingWorkspaceOpenReadiness {
   workspaceKey: string | null;
   hasHydratedWorkspaces: boolean;
