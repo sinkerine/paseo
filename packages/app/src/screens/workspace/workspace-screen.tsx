@@ -102,6 +102,7 @@ import {
   selectPaneFocusSuspended,
   type WorkspaceLayout,
   type SheetTab,
+  useActivateWorkspaceLayout,
   useWorkspaceLayoutStore,
   usePendingWorkspaceOpen,
   useWorkspaceLayoutStoreHydrated,
@@ -1476,6 +1477,11 @@ function WorkspaceScreenContent({
       state.failedWorkspaceSyncKeys.has(workspaceKey),
     ),
   );
+  useActivateWorkspaceLayout({
+    workspaceKey,
+    isFocused: isRouteFocused,
+    hasHydrated: hasHydratedWorkspaceLayoutStore,
+  });
   const uiTabs = useMemo(
     () => (workspaceLayout ? collectAllTabs(workspaceLayout.root) : EMPTY_UI_TABS),
     [workspaceLayout],
@@ -1654,7 +1660,7 @@ function WorkspaceScreenContent({
     if (!isRouteFocused) {
       return;
     }
-    if (!hasHydratedWorkspaceLayoutStore) {
+    if (!hasHydratedWorkspaceLayoutStore || isWorkspaceSyncing) {
       return;
     }
 
