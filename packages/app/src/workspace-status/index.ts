@@ -19,6 +19,13 @@ export function deriveEffectiveWorkspaceStatus(input: {
     return { status: input.workspace.status, enteredAt: input.workspace.statusEnteredAt };
   }
 
+  const rootAgentActivity = input.workspaceAgentActivity?.get(input.workspace.id);
+  if (rootAgentActivity) {
+    return rootAgentActivity.status !== "done"
+      ? rootAgentActivity
+      : { status: input.workspace.status, enteredAt: input.workspace.statusEnteredAt };
+  }
+
   const pendingStartedAt = getPendingInitialAgentCreateStartedAt({
     serverId: input.serverId,
     workspaceId: input.workspace.id,
@@ -26,11 +33,6 @@ export function deriveEffectiveWorkspaceStatus(input: {
   });
   if (pendingStartedAt) {
     return { status: "running", enteredAt: pendingStartedAt };
-  }
-
-  const rootAgentActivity = input.workspaceAgentActivity?.get(input.workspace.id);
-  if (rootAgentActivity && rootAgentActivity.status !== "done") {
-    return rootAgentActivity;
   }
 
   return { status: input.workspace.status, enteredAt: input.workspace.statusEnteredAt };
@@ -45,7 +47,7 @@ function getPendingInitialAgentCreateStartedAt(input: {
   for (const pending of Object.values(input.pendingCreateAttempts ?? {})) {
     if (pending.serverId !== input.serverId) continue;
     if (pending.workspaceId !== input.workspaceId) continue;
-    if (pending.lifecycle === "abandoned") continue;
+    if (pending.lifecycle !== "active") continue;
     const startedAt = new Date(pending.timestamp);
     if (!latestStartedAt || startedAt > latestStartedAt) {
       latestStartedAt = startedAt;
