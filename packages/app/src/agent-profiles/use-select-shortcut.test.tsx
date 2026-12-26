@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { AgentProfile } from "@getpaseo/protocol/messages";
 import { ActionRegistryProvider, createActionRegistry, createActionScopeStore } from "@/actions";
+import { createKeybindingRegistry, KeybindingRegistryProvider } from "@/keyboard";
 import { daemonConfigQueryKey } from "@/data/daemon-config";
 import type { AgentProfilePickerRow } from "./internal/use-agent-profile-picker";
 import { agentProfileActionId } from "./shortcuts";
@@ -20,6 +21,8 @@ const boundary = vi.hoisted(() => ({
 const scopes = createActionScopeStore();
 const actions = createActionRegistry({ scopes });
 const SAVED_ACTION = agentProfileActionId("agent-profile.select", "saved");
+const keybindings = createKeybindingRegistry({ actions, scopes });
+keybindings.registerBinding({ id: "saved", actionId: SAVED_ACTION, combo: "" });
 
 vi.mock("./internal/use-agent-profiles", () => ({
   useAgentProfiles: (serverId: string) => ({
@@ -55,7 +58,9 @@ function TestProbe({ enabled = true }: { enabled?: boolean }) {
   return (
     <QueryClientProvider client={queryClient}>
       <ActionRegistryProvider actions={actions} scopes={scopes}>
-        <Probe enabled={enabled} />
+        <KeybindingRegistryProvider keybindings={keybindings}>
+          <Probe enabled={enabled} />
+        </KeybindingRegistryProvider>
       </ActionRegistryProvider>
     </QueryClientProvider>
   );

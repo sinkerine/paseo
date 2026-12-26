@@ -1,14 +1,9 @@
-import { useMemo } from "react";
 import { useActionHandler } from "@/actions";
 import { useAgentProfiles } from "./internal/use-agent-profiles";
 import type { AgentProfilePicker } from "./internal/use-agent-profile-picker";
 import { useMissingAgentProfileToast } from "./internal/use-missing-profile-toast";
-import {
-  agentProfileActionId,
-  agentProfileShortcutKey,
-  findAgentProfileForShortcut,
-  parseAgentProfileActionId,
-} from "./shortcuts";
+import { findAgentProfileForShortcut, parseAgentProfileActionId } from "./shortcuts";
+import { useAgentProfileActionIds } from "./shortcut-registration";
 
 interface SelectShortcutInput {
   serverId: string | null;
@@ -20,13 +15,7 @@ interface SelectShortcutInput {
 export function useAgentProfileSelectShortcut(input: SelectShortcutInput) {
   const { profiles, isSupported } = useAgentProfiles(input.serverId);
   const showMissingProfile = useMissingAgentProfileToast(input.serverId);
-  const actionIds = useMemo(
-    () =>
-      (profiles ?? []).map((profile) =>
-        agentProfileActionId("agent-profile.select", agentProfileShortcutKey(profile.name)),
-      ),
-    [profiles],
-  );
+  const actionIds = useAgentProfileActionIds("agent-profile.select");
   useActionHandler(
     actionIds,
     (invocation) => {

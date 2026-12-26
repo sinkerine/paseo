@@ -18,6 +18,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Shortcut } from "@/components/ui/shortcut";
 import { useKeyboardShortcutOverrides } from "@/hooks/use-keyboard-shortcut-overrides";
+import { useAgentProfilesForHosts } from "@/agent-profiles";
+import { useHosts } from "@/runtime/host-runtime";
 import { usePluginShortcutSections } from "@/plugins/shortcuts";
 import { useInstalledPlugins } from "@/plugins/registry";
 import {
@@ -45,6 +47,7 @@ import { useKeyboardShortcutsStore } from "@/stores/keyboard-shortcuts-store";
 import { getDesktopHost } from "@/desktop/host";
 import { useActionRegistry } from "@/actions";
 import { getShortcutOs } from "@/utils/shortcut-platform";
+import { buildProfileShortcutRows } from "./profile-shortcut-rows";
 import { menuNamesByRow } from "./shortcut-row-name";
 import {
   actionLabeler,
@@ -316,9 +319,17 @@ function ShortcutRow({
   onReset: () => void;
 }) {
   const { t } = useTranslation();
-  const noticeHint = useMemo(
-    () => (notice !== null ? <ShortcutNoticeText rowId={row.id} notice={notice} /> : undefined),
-    [notice, row.id],
+  const hint = useMemo(
+    () =>
+      notice === null ? (
+        row.note
+      ) : (
+        <>
+          {row.note ? <Text style={styles.noteText}>{row.note}</Text> : null}
+          <ShortcutNoticeText rowId={row.id} notice={notice} />
+        </>
+      ),
+    [notice, row.id, row.note],
   );
 
   const displayChord = row.chord;
@@ -336,7 +347,7 @@ function ShortcutRow({
 
   return (
     <View style={isCapturing ? styles.rowCapturing : undefined}>
-      <SettingsRow label={row.label} hint={noticeHint} testID={`shortcut-row-${row.id}`}>
+      <SettingsRow label={row.label} hint={hint} testID={`shortcut-row-${row.id}`}>
         <View style={styles.rowActions}>
           <View style={styles.rowKeys}>
             <ShortcutRowKeys
@@ -398,15 +409,31 @@ export function KeyboardShortcutsSection() {
   const actions = useActionRegistry();
   const bindings = useKeybindings();
   const pluginSections = usePluginShortcutSections(useInstalledPlugins());
+  const hosts = useHosts();
+  const serverIds = useMemo(() => hosts.map((host) => host.serverId), [hosts]);
+  const hostProfiles = useAgentProfilesForHosts(serverIds);
   const sections = useMemo(
     () =>
       buildShortcutSections({
         bindings,
         platform: getDisplayPlatform(),
         translate: t,
-        sections: pluginSections,
+        sections: [
+          {
+            id: "agent-profiles",
+            title: t("settings.shortcuts.profiles.title"),
+            info: t("settings.shortcuts.profiles.sharedHint"),
+            rows: buildProfileShortcutRows({
+              hosts: hostProfiles,
+              hostLabel: (serverId) =>
+                hosts.find((host) => host.serverId === serverId)?.label ?? serverId,
+              t,
+            }),
+          },
+          ...pluginSections,
+        ],
       }),
-    [bindings, pluginSections, t],
+    [bindings, hostProfiles, hosts, pluginSections, t],
   );
   const menuNames = useMemo(
     () => menuNamesByRow(sections.flatMap(rowsOfSection), getShortcutOs()),
@@ -532,6 +559,8 @@ export function KeyboardShortcutsSection() {
           <SettingsSection
             key={section.id}
             title={section.title}
+            info={section.info}
+            testID={`shortcut-section-${section.id}`}
             trailing={sectionIndex === 0 ? resetAllButton : undefined}
           >
             <SettingsCard>
@@ -613,6 +642,10 @@ const styles = StyleSheet.create((theme) => ({
   },
   unassignedText: {
     fontSize: theme.fontSize.base,
+    color: theme.colors.foregroundMuted,
+  },
+  noteText: {
+    fontSize: theme.fontSize.sm,
     color: theme.colors.foregroundMuted,
   },
   refusedText: {

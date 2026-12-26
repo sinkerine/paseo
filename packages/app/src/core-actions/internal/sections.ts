@@ -220,6 +220,7 @@ export interface ShortcutRow {
 export interface ShortcutSection {
   id: string;
   title: string;
+  info?: string;
   rows: ShortcutRow[];
 }
 
@@ -227,7 +228,9 @@ export interface ShortcutSection {
 export interface ShortcutSectionInput {
   id: string;
   title: string;
-  rows: readonly { actionId: string; label: string }[];
+  /** What the section is for, shown as the header's info tip in Settings. */
+  info?: string;
+  rows: readonly { actionId: string; label: string; note?: string }[];
 }
 
 function rowsFor(
@@ -274,6 +277,6 @@ export function buildShortcutSections(input: {
   }));
   return [...core, ...(input.sections ?? [])].flatMap((section) => {
     const rows = section.rows.flatMap((row) => rowsFor(row, bindings, platform));
-    return rows.length > 0 ? [{ id: section.id, title: section.title, rows }] : [];
+    return rows.length > 0 ? [{ ...section, rows }] : [];
   });
 }

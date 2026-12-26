@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useActionHandler } from "@/actions";
 import { useHostRuntimeClient } from "@/runtime/host-runtime";
@@ -7,12 +7,8 @@ import { toErrorMessage } from "@/utils/error-messages";
 import { buildWorkspaceDraftAgentConfig } from "@/screens/workspace/workspace-draft-agent-config";
 import { materializeAgentProfile } from "./internal/materialize-profile";
 import { useAgentProfiles } from "./internal/use-agent-profiles";
-import {
-  agentProfileActionId,
-  agentProfileShortcutKey,
-  findAgentProfileForShortcut,
-  parseAgentProfileActionId,
-} from "./shortcuts";
+import { findAgentProfileForShortcut, parseAgentProfileActionId } from "./shortcuts";
+import { useAgentProfileActionIds } from "./shortcut-registration";
 import { useMissingAgentProfileToast } from "./internal/use-missing-profile-toast";
 
 interface StartShortcutInput {
@@ -30,13 +26,7 @@ export function useAgentProfileStartShortcut(input: StartShortcutInput) {
   const { profiles, isSupported } = useAgentProfiles(input.serverId);
   const pending = useRef(false);
   const showMissingProfile = useMissingAgentProfileToast(input.serverId);
-  const actionIds = useMemo(
-    () =>
-      (profiles ?? []).map((profile) =>
-        agentProfileActionId("agent-profile.start", agentProfileShortcutKey(profile.name)),
-      ),
-    [profiles],
-  );
+  const actionIds = useAgentProfileActionIds("agent-profile.start");
   useActionHandler(
     actionIds,
     (invocation) => {

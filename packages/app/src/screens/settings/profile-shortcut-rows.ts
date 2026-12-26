@@ -1,19 +1,17 @@
 import type { TFunction } from "i18next";
 import type { HostAgentProfiles } from "@/agent-profiles";
-import { agentProfileShortcutId, agentProfileShortcutKey } from "@/agent-profiles/shortcuts";
-export interface ProfileShortcutHelpRow {
-  id: string;
-  label: string;
-  labelKey: string;
-  chord: string | null;
-  note?: string;
-}
+import {
+  AGENT_PROFILE_SHORTCUT_ACTIONS,
+  agentProfileActionId,
+  agentProfileShortcutKey,
+} from "@/agent-profiles/shortcuts";
+import type { ShortcutSectionInput } from "@/core-actions";
 
 export function buildProfileShortcutRows(input: {
   hosts: readonly HostAgentProfiles[];
   hostLabel: (serverId: string) => string;
   t: TFunction;
-}): ProfileShortcutHelpRow[] {
+}): ShortcutSectionInput["rows"] {
   const names = new Map<string, { name: string; hosts: Set<string> }>();
   for (const host of input.hosts) {
     for (const profile of host.profiles) {
@@ -29,10 +27,10 @@ export function buildProfileShortcutRows(input: {
   }
   return Array.from(names).flatMap(([key, entry]) => {
     const note = Array.from(entry.hosts, input.hostLabel).join(", ");
-    return (["agent-profile.select", "agent-profile.start"] as const).map((action) => {
+    return AGENT_PROFILE_SHORTCUT_ACTIONS.map((action) => {
       const labelKey = action === "agent-profile.select" ? "select" : "start";
       const label = input.t(`settings.shortcuts.profiles.${labelKey}`, { name: entry.name });
-      return { id: agentProfileShortcutId(action, key), label, labelKey: label, chord: null, note };
+      return { actionId: agentProfileActionId(action, key), label, note };
     });
   });
 }

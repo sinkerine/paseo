@@ -59,6 +59,10 @@ Plugins register actions and bindings through the same two registries; the autho
 - Core actions and bindings register before any plugin, so a core default binding is tried before a plugin binding on the same key.
 - Settings → Shortcuts and the shortcuts dialog add one section per plugin, titled with its name, with one row per action across all hosts.
 
+## Agent profile shortcuts
+
+`AgentProfileShortcuts` registers a select and a start action for each profile name across hosts, with bindings that ship without keys. It also registers names that only a saved override mentions, so pressing a shortcut for a missing profile shows a warning. Binding ids stay `["agent-profile.start","<name key>"]`, the format saved overrides and `paseo app config` use. The handlers only run registered actions; without the registration, saved keys do nothing and Settings lists no profiles.
+
 ## Badges and routing
 
 Routing runs whenever the app mounts its key sources, independently of layout.

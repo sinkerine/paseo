@@ -12,7 +12,11 @@ export interface ParsedShortcutBinding {
 }
 
 // Profile shortcuts are keyed by name; the active surface supplies the host at dispatch.
-export type AgentProfileShortcutAction = "agent-profile.select" | "agent-profile.start";
+export const AGENT_PROFILE_SHORTCUT_ACTIONS = [
+  "agent-profile.select",
+  "agent-profile.start",
+] as const;
+export type AgentProfileShortcutAction = (typeof AGENT_PROFILE_SHORTCUT_ACTIONS)[number];
 
 export function agentProfileShortcutKey(name: string): string {
   return name.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();

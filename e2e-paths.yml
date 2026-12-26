@@ -141,7 +141,9 @@ groups:
   shared-profile-shortcuts:
     platform: web
     paths:
+      - "packages/app/src/actions/**"
       - "packages/app/src/agent-profiles/**"
+      - "packages/app/src/core-actions/**"
       - "packages/app/src/keyboard/**"
       - "packages/app/src/screens/settings/*shortcut*"
       - "packages/app/e2e/browser/shared-profile-shortcuts.spec.ts"

@@ -2,6 +2,7 @@ import path from "node:path";
 import { readFile, writeFile } from "node:fs/promises";
 import type { AgentProfile } from "@getpaseo/protocol/messages";
 import { expect, test, type Page } from "../support/fixtures";
+import { agentProfileActionId } from "../../src/agent-profiles/shortcuts";
 import { installDesktopRuntime } from "../../../desktop/e2e/support/runtime";
 import { getE2EDaemonPort } from "../support/helpers/daemon-port";
 import { expectComposerModel, expectComposerMode } from "../support/helpers/agent-profiles";
@@ -18,6 +19,8 @@ import { createAgentTabFromMenu } from "../support/helpers/workspace-tabs";
 const OVERRIDES_KEY = "@paseo:keyboard-shortcut-overrides";
 const SELECT_ID = JSON.stringify(["agent-profile.select", "claude"]);
 const START_ID = JSON.stringify(["agent-profile.start", "pi opus"]);
+const SELECT_ACTION = agentProfileActionId("agent-profile.select", "claude");
+const START_ACTION = agentProfileActionId("agent-profile.start", "pi opus");
 const REMOTE_PROVIDER = "shortcut-pi";
 const KAZUKI_PROFILES: AgentProfile[] = [
   {
@@ -43,15 +46,18 @@ async function readOverrides(page: Page) {
   return page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "{}"), OVERRIDES_KEY);
 }
 
-// The menu is a stable row anchor; its parent contains the label, note and keys.
-function shortcutRow(page: Page, id: string) {
-  return page.getByTestId(`shortcut-actions-${id}`).locator("../../..");
+function shortcutRow(page: Page, actionId: string) {
+  return page.getByTestId(`shortcut-row-${actionId}`);
 }
 
 async function openShortcuts(page: Page) {
   await openSettings(page);
   await openSettingsSection(page, "shortcuts");
-  await expect(page.getByText("Agent profiles", { exact: true })).toHaveCount(1);
+  await expect(
+    page
+      .getByTestId("shortcut-section-agent-profiles")
+      .getByText("Agent profiles", { exact: true }),
+  ).toHaveCount(1);
   await expect(page.getByText(/^Agent profiles —/)).toHaveCount(0);
 }
 
@@ -160,8 +166,8 @@ test("profile shortcuts migrate, resolve on the active host, and share one rebin
 
     await test.step("one settings section shows merged host notes and migrated keys", async () => {
       await openShortcuts(page);
-      const select = shortcutRow(page, SELECT_ID);
-      const start = shortcutRow(page, START_ID);
+      const select = shortcutRow(page, SELECT_ACTION);
+      const start = shortcutRow(page, START_ACTION);
       await expect(select).toContainText("Select profile: Claude");
       await expect(select.getByText("kazuki-e2e, sachi-e2e", { exact: true })).toBeVisible();
       // The shared desktop runtime fixture reports macOS, which renders symbols.
@@ -283,7 +289,7 @@ test("profile shortcuts migrate, resolve on the active host, and share one rebin
       });
       await openShortcuts(page);
       await expect(
-        shortcutRow(page, START_ID).getByText("kazuki-e2e, sachi-e2e", { exact: true }),
+        shortcutRow(page, START_ACTION).getByText("kazuki-e2e, sachi-e2e", { exact: true }),
       ).toBeVisible();
       await clickSettingsBackToWorkspace(page);
       await focusWorkspace(sachi.serverId, remote.workspaceId);
@@ -292,8 +298,8 @@ test("profile shortcuts migrate, resolve on the active host, and share one rebin
 
     await test.step("one rebind applies on both hosts and retires the old combo", async () => {
       await openShortcuts(page);
-      await page.getByTestId(`shortcut-actions-${START_ID}`).click();
-      await page.getByTestId(`shortcut-bind-${START_ID}`).click();
+      await page.getByTestId(`shortcut-actions-${START_ACTION}`).click();
+      await page.getByTestId(`shortcut-bind-${START_ACTION}`).click();
       await expect(page.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(1);
       await page.keyboard.press("Control+Shift+3");
       await page.getByRole("button", { name: "Done", exact: true }).click();

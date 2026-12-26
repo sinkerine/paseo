@@ -1,5 +1,6 @@
 import { createInstance } from "i18next";
 import { describe, expect, it } from "vitest";
+import { agentProfileActionId } from "@/agent-profiles/shortcuts";
 import { buildProfileShortcutRows } from "./profile-shortcut-rows";
 
 const i18n = createInstance();
@@ -46,45 +47,33 @@ describe("buildProfileShortcutRows", () => {
     });
     expect(rows).toEqual([
       {
-        id: '["agent-profile.select","pi opus"]',
+        actionId: agentProfileActionId("agent-profile.select", "pi opus"),
         label: "Select profile: Pi Opus",
-        labelKey: "Select profile: Pi Opus",
-        chord: null,
         note: "sachi, kazuki",
       },
       {
-        id: '["agent-profile.start","pi opus"]',
+        actionId: agentProfileActionId("agent-profile.start", "pi opus"),
         label: "Start agent: Pi Opus",
-        labelKey: "Start agent: Pi Opus",
-        chord: null,
         note: "sachi, kazuki",
       },
       {
-        id: '["agent-profile.select","claude"]',
+        actionId: agentProfileActionId("agent-profile.select", "claude"),
         label: "Select profile: Claude",
-        labelKey: "Select profile: Claude",
-        chord: null,
         note: "sachi",
       },
       {
-        id: '["agent-profile.start","claude"]',
+        actionId: agentProfileActionId("agent-profile.start", "claude"),
         label: "Start agent: Claude",
-        labelKey: "Start agent: Claude",
-        chord: null,
         note: "sachi",
       },
       {
-        id: '["agent-profile.select","codex"]',
+        actionId: agentProfileActionId("agent-profile.select", "codex"),
         label: "Select profile: Codex",
-        labelKey: "Select profile: Codex",
-        chord: null,
         note: "kazuki",
       },
       {
-        id: '["agent-profile.start","codex"]',
+        actionId: agentProfileActionId("agent-profile.start", "codex"),
         label: "Start agent: Codex",
-        labelKey: "Start agent: Codex",
-        chord: null,
         note: "kazuki",
       },
     ]);
