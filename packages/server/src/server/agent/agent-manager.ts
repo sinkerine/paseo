@@ -1168,6 +1168,7 @@ function toTimelineEntry(event: Extract<AgentStreamEvent, { type: "timeline" }>)
     item: event.item,
     provider: event.provider,
     ...(event.timestamp ? { timestamp: event.timestamp } : {}),
+    ...(event.providerMessageId ? { providerMessageId: event.providerMessageId } : {}),
   };
 }
 
@@ -7848,6 +7849,7 @@ export class AgentManager {
             seq: history.entries.length,
             timestamp: event.timestamp ?? "",
             item,
+            ...(event.providerMessageId ? { providerMessageId: event.providerMessageId } : {}),
           });
         }
       } else if (event.type === "turn_completed") {
@@ -8416,6 +8418,11 @@ export class AgentManager {
     }
     if (event.type === "timeline_identity") {
       this.agentStreamCoalescer.flushFor(agent.id);
+      await this.timeline.enrichProviderMessage(
+        { agentId: agent.id },
+        event.providerMessageKey,
+        event.providerMessageId,
+      );
       return false;
     }
     event = limitAgentStreamEventContent(event);
@@ -9111,6 +9118,7 @@ export class AgentManager {
       },
       {
         delivery: options?.delivery,
+        ...(options?.providerMessageKey ? { providerMessageKey: options.providerMessageKey } : {}),
         publish: (commit) => {
           options?.onRecorded?.();
           this.publishTimelineEvent(agentId, event, commit);

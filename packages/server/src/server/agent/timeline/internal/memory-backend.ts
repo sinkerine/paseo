@@ -244,6 +244,16 @@ export class MemoryTimelineBackend implements AgentTimelineBackend {
     );
   }
 
+  enrichProviderMessage(
+    scope: TimelineScope,
+    seqs: ReadonlySet<number>,
+    providerMessageId: string,
+  ): ProjectedTimelineRow[] {
+    return this.requireState(scope)
+      .projection.enrichProviderMessage(seqs, providerMessageId)
+      .map(cloneRow);
+  }
+
   stampTurnMetrics(
     scope: TimelineScope,
     metrics: AgentMetric[],

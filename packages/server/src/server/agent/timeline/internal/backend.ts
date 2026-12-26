@@ -208,6 +208,11 @@ export interface AgentTimelineBackend {
     providerMessageId: string,
     options?: { providerPromptText?: string },
   ): MaybePromise<AgentTimelineRow | null>;
+  enrichProviderMessage(
+    scope: TimelineScope,
+    seqs: ReadonlySet<number>,
+    providerMessageId: string,
+  ): MaybePromise<ProjectedTimelineRow[]>;
   /** Records a completed turn's metrics on its footer row. Null when the turn has none. */
   stampTurnMetrics(
     scope: TimelineScope,

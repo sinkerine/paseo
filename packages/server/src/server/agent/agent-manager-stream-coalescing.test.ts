@@ -1821,6 +1821,12 @@ test("native replay identities survive manager hydration and keep distinct reaso
       {
         type: "timeline",
         provider: "codex",
+        providerMessageId: "native-user",
+        item: { type: "user_message", messageId: "native-user", text: "go" },
+      },
+      {
+        type: "timeline",
+        provider: "codex",
         providerMessageId: "native-a",
         item: { type: "reasoning", text: "same" },
       },
@@ -1831,18 +1837,15 @@ test("native replay identities survive manager hydration and keep distinct reaso
         item: { type: "reasoning", text: "same" },
       },
     ]);
-    await harness.manager.hydrateTimelineFromProvider(agentId, {
-      force: true,
-      broadcastTimeline: true,
-    });
+    await harness.manager.reconcileProviderHistory(agentId);
     expect(
       (await harness.manager.getTimelineRows(agentId)).map((row) => row.providerMessageId),
-    ).toEqual(["native-a", "native-b"]);
+    ).toEqual(["native-user", "native-a", "native-b"]);
     expect(
       getTimelineStreamEvents(harness.events, agentId).map(
         (event) => event.type === "agent_stream" && "providerMessageId" in event.event,
       ),
-    ).toEqual([false, false]);
+    ).toEqual([false, false, false]);
   } finally {
     harness.cleanup();
   }

@@ -173,6 +173,8 @@ export type TimelineReconcileResult =
 
 export interface TimelineIngestOptions {
   delivery?: TimelineDelivery;
+  /** Correlates streamed chunks with a later `enrichProviderMessage` call in this process. */
+  providerMessageKey?: string;
   /**
    * Runs right after the commit, before any later operation on the agent's timeline starts, so
    * publications leave in commit order. Not called when the commit fails or is a duplicate.
@@ -203,6 +205,7 @@ export interface TimelineRetention {
  */
 export class AgentTimeline {
   private readonly deliveries = new Map<string, TimelineDeliveryHistory>();
+  private readonly providerMessageSeqs = new Map<string, Map<string, Set<number>>>();
   private readonly tails = new Map<string, Promise<void>>();
   private readonly sizes = new Map<string, number>();
   private closed = false;
@@ -229,6 +232,7 @@ export class AgentTimeline {
       this.retain(scope, options);
       const head = await this.backendFor(scope).create(scope, seed);
       this.deliveries.delete(sizeKey(scope));
+      this.providerMessageSeqs.delete(sizeKey(scope));
       return this.track(scope, head);
     });
   }
@@ -355,6 +359,7 @@ export class AgentTimeline {
       if (child?.retired) return false;
       await this.backendFor(scope).delete(scope);
       this.deliveries.delete(sizeKey(scope));
+      this.providerMessageSeqs.delete(sizeKey(scope));
       this.sizes.delete(sizeKey(scope));
       return true;
     });
@@ -365,6 +370,7 @@ export class AgentTimeline {
     return this.run(scope, async () => {
       await this.backendFor(scope).delete(scope);
       this.deliveries.delete(sizeKey(scope));
+      this.providerMessageSeqs.delete(sizeKey(scope));
       if (scope.subagentId !== undefined) {
         this.sizes.delete(sizeKey(scope));
         return;
@@ -405,6 +411,20 @@ export class AgentTimeline {
       }
       const [commit] = await this.commit(scope, [entry]);
       record?.(commit.row.seq);
+      if (options?.providerMessageKey) {
+        const scopeMapKey = sizeKey(scope);
+        let keys = this.providerMessageSeqs.get(scopeMapKey);
+        if (!keys) {
+          keys = new Map();
+          this.providerMessageSeqs.set(scopeMapKey, keys);
+        }
+        let seqs = keys.get(options.providerMessageKey);
+        if (!seqs) {
+          seqs = new Set();
+          keys.set(options.providerMessageKey, seqs);
+        }
+        seqs.add(commit.row.seq);
+      }
       const failure = publishCommitted(options?.publish, commit);
       return failure
         ? { kind: "unpublished", ...commit, error: failure.error }
@@ -442,6 +462,23 @@ export class AgentTimeline {
         options,
       ),
     );
+  }
+
+  /** Attaches a provider's persisted entry identity to rows ingested under `providerMessageKey`. */
+  enrichProviderMessage(
+    scope: TimelineScope,
+    providerMessageKey: string,
+    providerMessageId: string,
+  ): Promise<ProjectedTimelineRow[]> {
+    return this.run(scope, async () => {
+      const scopeMapKey = sizeKey(scope);
+      const keys = this.providerMessageSeqs.get(scopeMapKey);
+      const seqs = keys?.get(providerMessageKey);
+      if (!seqs || seqs.size === 0) return [];
+      keys?.delete(providerMessageKey);
+      if (keys && keys.size === 0) this.providerMessageSeqs.delete(scopeMapKey);
+      return await this.backendFor(scope).enrichProviderMessage(scope, seqs, providerMessageId);
+    });
   }
 
   /** Records a completed turn's metrics on its footer row. Null when the turn has none. */
@@ -732,6 +769,7 @@ export class AgentTimeline {
     this.closed = true;
     await Promise.all(this.tails.values());
     this.deliveries.clear();
+    this.providerMessageSeqs.clear();
   }
 
   /** Projected row count as of the last committed write, for diagnostics. */

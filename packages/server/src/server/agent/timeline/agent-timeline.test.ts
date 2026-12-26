@@ -2075,4 +2075,81 @@ describe.each(TIMELINE_CONTRACT_BACKENDS)("turn metrics over a '$name' backend",
       { type: "assistant_message", text: "Second." },
     ]);
   });
+
+  it("enriches merged streamed chunks and keyed tool rows with native providerMessageId", async () => {
+    const timeline = new AgentTimeline(create());
+    await timeline.create(scope, { epoch: "e" });
+    await timeline.ingest(
+      scope,
+      { item: { type: "assistant_message", messageId: "m1", text: "Hello " } },
+      { providerMessageKey: "assistant-1" },
+    );
+    await timeline.ingest(
+      scope,
+      { item: { type: "assistant_message", messageId: "m1", text: "world" } },
+      { providerMessageKey: "assistant-1" },
+    );
+    await timeline.ingest(
+      scope,
+      { item: { ...tool, status: "running" } },
+      { providerMessageKey: "tool:1" },
+    );
+    await timeline.ingest(
+      scope,
+      { item: { ...tool, status: "completed" } },
+      { providerMessageKey: "tool:1" },
+    );
+    await timeline.ingest(
+      scope,
+      { item: { type: "assistant_message", text: "![img](file:///a.png)" } },
+      { providerMessageKey: "tool:1" },
+    );
+
+    const enrichedAssistant = await timeline.enrichProviderMessage(
+      scope,
+      "assistant-1",
+      "native-a",
+    );
+    const enrichedTool = await timeline.enrichProviderMessage(scope, "tool:1", "native-tool");
+
+    expect(enrichedAssistant.map((row) => [row.item.type, row.providerMessageId])).toEqual([
+      ["assistant_message", "native-a"],
+    ]);
+    expect(enrichedTool.map((row) => [row.item.type, row.providerMessageId])).toEqual([
+      ["tool_call", "native-tool"],
+      ["assistant_message", "native-tool"],
+    ]);
+    expect((await timeline.readRows(scope)).map((row) => row.providerMessageId)).toEqual([
+      "native-a",
+      "native-tool",
+      "native-tool",
+    ]);
+  });
+
+  it("refuses to enrich a merged row with mixed origins or a conflicting providerMessageId", async () => {
+    const timeline = new AgentTimeline(create());
+    await timeline.create(scope, { epoch: "e" });
+    await timeline.ingest(
+      scope,
+      { item: { type: "assistant_message", messageId: "m1", text: "known " } },
+      { providerMessageKey: "assistant-1" },
+    );
+    await timeline.ingest(scope, {
+      item: { type: "assistant_message", messageId: "m1", text: "unknown" },
+    });
+
+    expect(await timeline.enrichProviderMessage(scope, "assistant-1", "native-a")).toEqual([]);
+    expect((await timeline.readRows(scope))[0]?.providerMessageId).toBeUndefined();
+
+    await timeline.ingest(
+      scope,
+      {
+        item: { type: "assistant_message", messageId: "m2", text: "already" },
+        providerMessageId: "native-existing",
+      },
+      { providerMessageKey: "assistant-2" },
+    );
+    expect(await timeline.enrichProviderMessage(scope, "assistant-2", "native-other")).toEqual([]);
+    expect((await timeline.readRows(scope))[1]?.providerMessageId).toBe("native-existing");
+  });
 });

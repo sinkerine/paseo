@@ -486,7 +486,7 @@ export class TimelineProjection {
     }
     const entry = fold.row;
     const continued = assistantContinuationIndex(this.rows, entry);
-    if (continued !== null) {
+    if (continued !== null && this.rows[continued]?.providerMessageId === entry.providerMessageId) {
       const mergedText = mergeAssistantEntries(this.rows[continued], entry);
       this.rows[continued] = { ...mergedText, seq: mergedText.seqEnd };
       this.extendSpan(continued);

@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { NativeSessionForkFramingSchema } from "../../native-fork-framing.js";
 import { describe, expect, test } from "vitest";
-import { InMemoryAgentTimelineStore } from "../../agent-timeline-store.js";
+import { AgentTimeline } from "../../timeline/index.js";
 import { resolveNativeForkTarget } from "../../native-fork-boundary.js";
 import { streamPiHistory } from "./history-mapper.js";
 import { readPiTranscript } from "./transcript.js";
@@ -24,8 +24,8 @@ const fixture = fileURLToPath(
 
 async function replayFixture() {
   const transcript = readPiTranscript(await readFile(fixture, "utf8"));
-  const store = new InMemoryAgentTimelineStore();
-  store.initialize("fixture");
+  const store = new AgentTimeline();
+  await store.create({ agentId: "fixture" });
   for await (const event of streamPiHistory(
     "pi",
     transcript.messages,
@@ -36,9 +36,11 @@ async function replayFixture() {
     transcript.messageEntryIds,
   )) {
     if (event.type === "timeline")
-      store.append("fixture", event.item, { providerMessageId: event.providerMessageId });
+      await store.append({ agentId: "fixture" }, [
+        { item: event.item, providerMessageId: event.providerMessageId },
+      ]);
   }
-  return store.getRows("fixture");
+  return await store.readRows({ agentId: "fixture" });
 }
 
 describe("Pi native session fork mapping", () => {
@@ -73,10 +75,10 @@ describe("Pi native session fork mapping", () => {
   test("maps the real image-only continuation to its own run in replay", async () => {
     const rows = await replayFixture();
     const original = rows.find(
-      (row) => row.item.type === "assistant_message" && row.item.messageId,
+      (row) => row.item.type === "assistant_message" && row.item.text.includes("G3_ORIGINAL_TEXT"),
     );
     const image = rows.findLast(
-      (row) => row.item.type === "assistant_message" && !row.item.messageId,
+      (row) => row.item.type === "assistant_message" && row.seq !== original?.seq,
     );
     if (!original || !image) throw new Error("Captured response boundaries missing");
     expect(original.providerMessageId).toBe("4ad709af");
@@ -159,8 +161,8 @@ test("uses production-persisted provenance for earlier runs despite identical pa
   // The fixture is an unchanged copy of the source named by its persisted handle.
   const source = { ...descriptor, file: framing.sourceNativeHandle };
   const transcript = readPiTranscript(await readFile(file, "utf8"));
-  const store = new InMemoryAgentTimelineStore();
-  store.initialize("fixture");
+  const store = new AgentTimeline();
+  await store.create({ agentId: "fixture" });
   for await (const event of streamPiHistory(
     "pi",
     transcript.messages,
@@ -171,8 +173,10 @@ test("uses production-persisted provenance for earlier runs despite identical pa
     transcript.messageEntryIds,
   ))
     if (event.type === "timeline")
-      store.append("fixture", event.item, { providerMessageId: event.providerMessageId });
-  const rows = store.getRows("fixture");
+      await store.append({ agentId: "fixture" }, [
+        { item: event.item, providerMessageId: event.providerMessageId },
+      ]);
+  const rows = await store.readRows({ agentId: "fixture" });
   const handle = {
     provider: "pi",
     sessionId: framing.sourceSessionId,
@@ -415,8 +419,8 @@ describe("Pi native session fork provenance with non-message tails", () => {
     const descriptor = await readPiSessionPath(trailingCustomSessionFile, null);
     const source = { ...descriptor, file: framing.sourceNativeHandle };
     const transcript = readPiTranscript(sessionBytes);
-    const store = new InMemoryAgentTimelineStore();
-    store.initialize("trailing-custom-fixture");
+    const store = new AgentTimeline();
+    await store.create({ agentId: "trailing-custom-fixture" });
     for await (const event of streamPiHistory(
       "pi",
       transcript.messages,
@@ -427,12 +431,12 @@ describe("Pi native session fork provenance with non-message tails", () => {
       transcript.messageEntryIds,
     )) {
       if (event.type === "timeline") {
-        store.append("trailing-custom-fixture", event.item, {
-          providerMessageId: event.providerMessageId,
-        });
+        await store.append({ agentId: "trailing-custom-fixture" }, [
+          { item: event.item, providerMessageId: event.providerMessageId },
+        ]);
       }
     }
-    const rows = store.getRows("trailing-custom-fixture");
+    const rows = await store.readRows({ agentId: "trailing-custom-fixture" });
     const handle = {
       provider: "pi",
       sessionId: framing.sourceSessionId,

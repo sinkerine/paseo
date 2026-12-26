@@ -202,6 +202,16 @@ function isTextItemType(type: string): type is TextItemType {
   return type === "assistant_message" || type === "reasoning";
 }
 
+function coversOnlySeqs(ranges: readonly TimelineSeqRange[], seqs: ReadonlySet<number>): boolean {
+  if (ranges.length === 0) return false;
+  for (const range of ranges) {
+    for (let seq = range.startSeq; seq <= range.endSeq; seq++) {
+      if (!seqs.has(seq)) return false;
+    }
+  }
+  return true;
+}
+
 /** Durable backend: history lives in the daemon database and survives restarts. */
 export class SqliteTimelineBackend implements AgentTimelineBackend {
   constructor(private readonly database: DaemonDatabase) {}
@@ -459,6 +469,46 @@ export class SqliteTimelineBackend implements AgentTimelineBackend {
       };
       saveRow(sql, id, row);
       return row;
+    });
+  }
+
+  enrichProviderMessage(
+    scope: TimelineScope,
+    seqs: ReadonlySet<number>,
+    providerMessageId: string,
+  ): ProjectedTimelineRow[] {
+    if (seqs.size === 0) return [];
+    return this.database.write((sql) => {
+      const { id } = requireScope(sql, scope);
+      const rowSeqStarts = new Set<number>();
+      for (const seq of seqs) {
+        const range = sql.get<SourceRangeRecord>(
+          "SELECT start_seq, end_seq, row_seq_start FROM timeline_source_ranges " +
+            "WHERE scope_id = ? AND start_seq <= ? ORDER BY start_seq DESC LIMIT 1",
+          id,
+          seq,
+        );
+        if (range && range.end_seq >= seq && range.row_seq_start !== null) {
+          rowSeqStarts.add(range.row_seq_start);
+        }
+      }
+      const updated: ProjectedTimelineRow[] = [];
+      for (const seqStart of rowSeqStarts) {
+        const record = sql.get<RowRecord>(
+          `SELECT seq_start, item_type, row FROM timeline_rows WHERE ${ACTIVE} AND seq_start = ?`,
+          id,
+          seqStart,
+        );
+        if (!record) continue;
+        const row = parseRow(record);
+        if (!coversOnlySeqs(row.sourceSeqRanges, seqs)) continue;
+        // A merged row with mixed, unresolved origins cannot be assigned one native identity.
+        if (row.providerMessageId && row.providerMessageId !== providerMessageId) continue;
+        const enriched: ProjectedTimelineRow = { ...row, providerMessageId };
+        saveRow(sql, id, enriched);
+        updated.push(withText(sql, id, enriched));
+      }
+      return updated;
     });
   }
 
@@ -992,7 +1042,8 @@ function findContinuingAssistantRow(
   if (!continuesAssistantMessage(previous, entry)) return undefined;
   if (
     previous.item.type !== "assistant_message" ||
-    previous.item.messageId !== entry.item.messageId
+    previous.item.messageId !== entry.item.messageId ||
+    previous.providerMessageId !== entry.providerMessageId
   ) {
     return undefined;
   }

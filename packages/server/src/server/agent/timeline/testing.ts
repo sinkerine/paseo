@@ -173,6 +173,13 @@ export class DeferredTimelineBackend implements AgentTimelineBackend {
       this.inner.attachProviderMessageId(scope, clientMessageId, providerMessageId, options),
     );
   }
+  enrichProviderMessage(
+    scope: TimelineScope,
+    seqs: ReadonlySet<number>,
+    providerMessageId: string,
+  ): Promise<ProjectedTimelineRow[]> {
+    return this.defer(() => this.inner.enrichProviderMessage(scope, seqs, providerMessageId));
+  }
   stampTurnMetrics(
     scope: TimelineScope,
     metrics: AgentMetric[],
