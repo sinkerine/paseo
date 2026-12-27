@@ -152,6 +152,11 @@ the projection keeps only its latest payload, so its state at the checkpoint can
 Plugin cards are not copied. A position from another epoch, or one that is gone, is refused;
 forking the current context remains available.
 
+Fork session needs a native entry, which notification rows never have. A failed extension command such as
+`/btw` ends its turn on one, so the daemon forks from the closest earlier native entry. It skips only
+notifications, slash commands and rejected prompts; any other row without a native identity refuses the
+fork, because forking from before it would drop history without telling you.
+
 ## Resume behavior
 
 Opening, reconnecting, and returning from app background establish whether the chat is current.

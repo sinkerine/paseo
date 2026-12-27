@@ -51,6 +51,35 @@ describe("resolveNativeForkTarget", () => {
       }),
     ).toThrowError(expect.objectContaining({ code: "boundary_not_found" }));
   });
+  test("forks a failed extension command from the preceding native entry", () => {
+    const failedCommand: AgentTimelineRow[] = [
+      { seq: 6, timestamp: "", item: { type: "user_message", text: "/btw:new" } },
+      { seq: 7, timestamp: "", item: { type: "user_message", text: "/btw question" } },
+      {
+        seq: 8,
+        timestamp: "",
+        item: { type: "notification", level: "error", message: "provider_error" },
+      },
+    ];
+    const boundary = { cursor: { epoch: "epoch", seq: 8 } };
+    expect(
+      resolveNativeForkTarget({ rows: [...rows, ...failedCommand], boundary, leafEntryId: null }),
+    ).toEqual({ kind: "turn", entryId: "native-image-result" });
+
+    const unproven: AgentTimelineRow[] = [
+      { seq: 5, timestamp: "", item: { type: "assistant_message", text: "Unproven" } },
+      { seq: 5, timestamp: "", item: { type: "user_message", text: "Unproven prompt" } },
+    ];
+    for (const row of unproven) {
+      expect(() =>
+        resolveNativeForkTarget({
+          rows: [...rows.slice(0, 2), row, ...failedCommand],
+          boundary,
+          leafEntryId: null,
+        }),
+      ).toThrowError(expect.objectContaining({ code: "boundary_not_found" }));
+    }
+  });
   test("keeps cursor selection authoritative", () => {
     expect(() =>
       resolveNativeForkTarget({
